@@ -958,7 +958,14 @@ def edit_pr(a):
         raise SetupError("pr edit needs --title, --body or --body-file")
     if text is not None:
         check_body(text)
-    return a.title, text
+    return check_title(a.title), text
+
+
+def check_title(title):
+    # A newline or tab in a title fakes a line or column of `pr list`; same test as check_labels (C0, DEL and C1 included).
+    if title is not None and not title.isprintable():
+        raise SetupError(f"invalid title {title!r}: it must have no control character")
+    return title
 
 
 def check_labels(labels):
@@ -1048,7 +1055,7 @@ def main():
              "edit": lambda: f.issue_edit(a.n, *edit_labels(a)),
              "close": lambda: f.issue_close(a.n)}[a.verb]()
         else:
-            {"create": lambda: f.pr_create(a.title, body(a), a.base or f.cfg["base"]),
+            {"create": lambda: f.pr_create(check_title(a.title), body(a), a.base or f.cfg["base"]),
              "edit": lambda: f.pr_edit(a.n, *edit_pr(a)),
              "list": lambda: f.pr_list(a.state),
              "comments": lambda: f.pr_comments(a.n),
