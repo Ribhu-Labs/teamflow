@@ -22,7 +22,9 @@ a reviewer rejecting it meanwhile would. "change_on_pending" does the same with 
 (`base`, `state`, `oid` for a new head SHA) that it sets on the PR, as a push, a retarget or a close would. A `pr checks`
 answer that holds a pending check exits 8, which `gh pr checks --help` documents as
 "8: Checks pending". The help does not say what `--json` prints or exits with, so that
-the JSON is still printed alongside exit 8 is unverified; it is what this fake does.
+the JSON is still printed alongside exit 8 is unverified; it is what this fake does. Likewise unverified: the
+stderr text "no required checks reported on the '<branch>' branch" that `pr checks --required` prints below, and its
+exit code (1 here); only the strings in gh 2.102.0's binary were read. bin/tf's `GitHub.checks` docstring lists the same.
 A PR's "auto_merge" key (set by `pr merge --auto`) makes `autoMergeRequest` an object, else null;
 that real gh prints null for an unarmed PR was not checked, and tf treats null and a missing key alike.
 "auto_merges_when_clean" makes `pr merge --auto` on a PR whose merge state is CLEAN (the default here) merge it at once,

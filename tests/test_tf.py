@@ -3,6 +3,8 @@
     python3 -m unittest discover -s tests
 """
 
+import importlib.machinery
+import importlib.util
 import json
 import os
 import shutil
@@ -929,6 +931,18 @@ class GitHubFlow(unittest.TestCase):
         result = self.tf("issue", "list", env={"FAKE_GH_LOGGED_OUT": "1"})
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertIn("not authenticated", result.stderr)
+
+
+class Docstrings(unittest.TestCase):
+    def test_checks_docstring_says_what_about_gh_is_unverified_and_its_version(self):
+        # #48: what `checks()` assumes about `gh pr checks` was read, never run; the docstring must say so
+        loader = importlib.machinery.SourceFileLoader("tf_module", TF)
+        module = importlib.util.module_from_spec(importlib.util.spec_from_loader("tf_module", loader))
+        loader.exec_module(module)
+        doc = " ".join(module.GitHub.checks.__doc__.split()).lower()
+        for text in ("not verified", "2.102.0", "json at exit 8", "no [required] checks reported"):
+            with self.subTest(text=text):
+                self.assertIn(text, doc)
 
 
 class Usage(unittest.TestCase):

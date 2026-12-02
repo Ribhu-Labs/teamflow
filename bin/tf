@@ -554,6 +554,17 @@ class GitHub:
         gh exits 8 while checks are pending (`gh pr checks --help`), so the exit code alone does
         not say the call failed: stdout that parses as a JSON list is the answer. Without one,
         only gh's "no [required] checks reported" means none; anything else is a failure.
+
+        Read, not run (gh 2.102.0: `gh pr checks --help` and the strings in the binary): exit 8 means
+        "Checks pending", and the messages `no checks reported on the '%s' branch` and `no required checks
+        reported on the '%s' branch` exist. Run against gh 2.103.3 (#254): `--json` with the CHECK_FIELDS
+        answered for a completed check. Not verified (never run against real gh), and what tf relies on:
+        - JSON at exit 8: that `--json` still prints the list while checks are pending. If it prints
+          nothing, every pending poll is a failed call (`tf pr gate` exits 1 at the bound, not 3).
+        - the "checks reported" stderr text and the exit code it comes with. If gh rewords it, a repository
+          without a ruleset fails `--required` and `tf pr gate` and `tf pr merge` exit 1, not fall back to `gate`.
+        - what an empty head returns.
+        Both failures are closed (nothing merges). tests/fake_gh.py models these assumptions; it is not evidence.
         """
         args = ["gh", "pr", "checks", str(n), "-R", self.slug, "--json", CHECK_FIELDS]
         result = subprocess.run(args + (["--required"] if required else []), text=True, capture_output=True)
