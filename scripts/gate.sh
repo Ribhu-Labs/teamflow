@@ -51,8 +51,9 @@ step "shell scripts parse" shell_syntax
 # -- project checks ------------------------------------------------------------
 
 compile_python() {
-    python3 - bin/tf bin/teamflow-config hooks/check-spawn harnesses/codex/check-spawn \
-        harnesses/codex/teamflow-codex tests/*.py <<'PY'
+    python3 - bin/tf bin/teamflow-config hooks/check-spawn harnesses/build.py \
+        harnesses/codex/check-spawn harnesses/codex/teamflow-codex \
+        harnesses/pi/check-spawn harnesses/pi/teamflow-pi tests/*.py <<'PY'
 import sys
 for path in sys.argv[1:]:
     compile(open(path, encoding="utf-8").read(), path, "exec")
