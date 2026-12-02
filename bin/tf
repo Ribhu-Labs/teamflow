@@ -65,8 +65,8 @@ an APPROVE for the head. TF_GATE_WAIT must be a finite number >= 0 and
 TF_GATE_POLL a finite number > 0, else exit 2 (also for `tf pr merge`).
 
 Exit codes: 0 ok, 1 error, 2 setup or usage problem, 3 refused because of PR
-state (claimed, moved head, no approval, or after the wait of tf pr gate or
-tf pr merge, CI still running or unreadable), 4 the verdict of tf pr review is
+state (claimed, moved head, no approval, PR state unreadable, or after the wait of
+tf pr gate or tf pr merge, CI still running or unreadable), 4 the verdict of tf pr review is
 recorded but auto-merge was not armed. Exit 3 is a STOP, not a retry signal.
 """
 
@@ -91,6 +91,10 @@ GATE = "gate"
 
 class Refused(Exception):
     """The command is valid but the PR or repository state forbids it (exit 3)."""
+
+
+class Unreadable(Refused):
+    """A read of PR state (its head, its review status) failed or was not JSON: a STOP (exit 3), not an error."""
 
 
 class SetupError(Exception):
@@ -437,12 +441,19 @@ class GitHub:
     def api(self, *args):
         return run("gh", "api", *args)
 
+    def read(self, what, call, *args, pick=lambda data: data):
+        """JSON from a gh read of PR state. A failed call, non-JSON or an unexpected shape is Unreadable (exit 3)."""
+        try:
+            return pick(json.loads(call(*args)))
+        except (RuntimeError, ValueError, KeyError, TypeError) as e:
+            raise Unreadable(f"could not read {what}: {e}") from None
+
     def head(self, n, extra=""):
-        return json.loads(self.gh("pr", "view", str(n), "--json", "headRefOid,headRefName,baseRefName,state,title,body,files" + extra))
+        return self.read(f"#{n}", self.gh, "pr", "view", str(n), "--json", "headRefOid,headRefName,baseRefName,state,title,body,files" + extra)
 
     def statuses(self, sha):
-        data = json.loads(self.api(f"repos/{self.slug}/commits/{sha}/status"))
-        return [s for s in data["statuses"] if s["context"] == STATUS]
+        return self.read(f"the review status of {sha[:12]}", self.api, f"repos/{self.slug}/commits/{sha}/status",
+                         pick=lambda data: [s for s in data["statuses"] if s["context"] == STATUS])
 
     def set_status(self, sha, state, description):
         self.api("--method", "POST", f"repos/{self.slug}/statuses/{sha}",
@@ -617,7 +628,7 @@ class GitHub:
         if pending_names(checks):
             try:  # a pending check at the deadline: show enough of gh's answer to tell a slow run from a stale rollup (#254)
                 head = self.head(n)["headRefOid"]
-            except RuntimeError as e:
+            except Unreadable as e:
                 head = f"unreadable ({e})"
             print(f"head: {head}")
             for c in checks:

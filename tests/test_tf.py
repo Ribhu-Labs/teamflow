@@ -769,6 +769,28 @@ class GitHubFlow(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("lint: fail", result.stdout)
 
+    def set_fault(self, key, mode, after=0):
+        state = self.gh_state()
+        state["read_fault"], state["read_calls"] = {key: {"after": after, "mode": mode}}, {}
+        self.state.write_text(json.dumps(state))
+
+    def test_a_failed_or_garbled_read_of_pr_state_is_exit_3_never_a_traceback(self):
+        # #63: head and the review status are read by one function each; a bad read is a STOP, not "the merge failed"
+        head = self.open_pr()
+        self.set_checks(head, "pass")
+        self.ok("pr", "review", "2", "--verdict", "APPROVE", "--sha", head, "--body", "ok", cwd=self.rev)
+        for key, after in (("view", 0), ("status", 0), ("view", 1), ("status", 1)):  # 1: the read after the wait
+            for mode in ("error", "garbage"):
+                with self.subTest(key=key, after=after, mode=mode):
+                    self.set_fault(key, mode, after)
+                    result = self.tf("pr", "merge", "2", cwd=self.rev)
+                    self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+                    self.assertIn("could not read", result.stderr)
+                    self.assertNotIn("Traceback", result.stderr)
+                    self.assertEqual(self.gh_state()["merges"], [])
+        self.set_fault("view", "garbage")
+        self.assertEqual(self.tf("pr", "view", "2").returncode, 3)  # every PR-state read, not only merge's
+
     def test_enforced_repository_uses_auto_merge(self):
         head = self.open_pr()
         self.set_checks(head, "pass", required=True)

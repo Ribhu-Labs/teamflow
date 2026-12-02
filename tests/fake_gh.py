@@ -32,6 +32,8 @@ as gh's source does (read, not run). "merge_error" makes any `pr merge` fail wit
 The rules API (`repos/<slug>/rules/branches/<base>`, read-only) answers with a `required_status_checks` rule naming
 the contexts of "rule_contexts", else `gate` and `teamflow/code-review` when "required" is set, else no rules;
 "rules_error" makes it fail with an HTTP 500. The answer's shape follows one real call on this repository.
+"read_fault" maps "view" (`pr view`) or "status" (the commit status read) to {"after": n, "mode": "error" | "garbage"}:
+that read succeeds n times, then fails with an HTTP 502 (error) or prints non-JSON and exits 0 (garbage).
 """
 
 import json
@@ -65,6 +67,23 @@ def opt(args, name, many=False):
 
 def git(*args):
     return subprocess.run(["git", "--git-dir", BARE, *args], text=True, capture_output=True).stdout.strip()
+
+
+def fault(state, key):
+    """Fail this read as the state's "read_fault" says; the counts are kept in "read_calls"."""
+    spec = state.get("read_fault", {}).get(key)
+    if not spec:
+        return
+    calls = state.setdefault("read_calls", {})
+    calls[key] = calls.get(key, 0) + 1
+    save(state)
+    if calls[key] <= spec.get("after", 0):
+        return
+    if spec["mode"] == "garbage":
+        print("<html>boom</html>")
+        sys.exit(0)
+    print("gh: HTTP 502", file=sys.stderr)
+    sys.exit(1)
 
 
 def pr_json(state, n):
@@ -143,6 +162,7 @@ def main():
             print(json.dumps([{"number": int(n), "title": p["title"], "headRefName": p["head"], "baseRefName": p["base"]}
                               for n, p in state["prs"].items() if p["state"] == "OPEN"]))
         elif verb == "view":
+            fault(state, "view")
             wanted = (opt(rest, "--json") or "").split(",")
             print(json.dumps({k: v for k, v in pr_json(state, rest[0]).items() if k in wanted}))
         elif verb == "checks":
@@ -266,6 +286,7 @@ def main():
             state["statuses"].setdefault(sha, []).insert(0, fields)
             save(state)
         else:
+            fault(state, "status")
             latest, seen = [], set()
             for s in state["statuses"].get(sha, []):
                 if s["context"] not in seen:

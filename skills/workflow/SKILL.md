@@ -290,8 +290,9 @@ or to raw `git`/`gh` to get around it: report it.
 from forks cannot be reviewed.
 
 Exit codes: 0 ok, 1 error, 2 setup or usage problem, 3 refused because of PR
-state (claimed, moved head, no approval, or after the wait of `tf pr gate` or
-`tf pr merge`, CI still running or unreadable), 4 the verdict of `tf pr review
+state (claimed, moved head, no approval, a read of the PR's head or review
+status that failed or was not JSON on GitHub, or after the wait of `tf pr gate`
+or `tf pr merge`, CI still running or unreadable), 4 the verdict of `tf pr review
 --verdict APPROVE` is recorded but auto-merge was not armed (its status
 stays set; Review and merge, *Merge*, says what to do). Exit 3 is a STOP, not a
 retry signal. `tf pr gate` exits 1 for a red gate in both modes (locally, any
