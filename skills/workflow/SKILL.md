@@ -289,6 +289,21 @@ or to raw `git`/`gh` to get around it: report it.
 `tf pr checkout` fetches the PR's branch from the configured remote, so PRs
 from forks cannot be reviewed.
 
+Three read-only commands keep these reads inside `tf` (never `gh`), in both
+modes:
+- `tf pr checks <N>`: each check of the PR and, for a failed one, its link and the
+  last 80 lines of its failed-step log (GitHub: `gh run view --log-failed`);
+  locally it runs `scripts/gate.sh` again in the PR's head worktree and prints
+  the tail of its output. Use it to name the failing step of a red `tf pr gate`
+  (exit 1). It never waits for pending CI, and it exits 0 for a red gate: judge
+  with `tf pr gate`. A missing `gate` check is printed as `gate: missing`.
+- `tf pr comments <N>`: the PR's conversation, comments and reviews with time,
+  author and body, whether the PR is open, closed or merged. A local PR's
+  conversation is its recorded reviews; the record keeps no author.
+- `tf pr list --state open|closed|merged|all` (default `open`): with a state
+  other than `open` each line ends with the PR's state. Local PRs are only open
+  or merged.
+
 Exit codes: 0 ok, 1 error, 2 setup or usage problem, 3 refused because of PR
 state (claimed, moved head, no approval, a read of the PR's head or review
 status that failed or was not JSON on GitHub, or after the wait of `tf pr gate`

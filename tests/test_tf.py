@@ -273,6 +273,37 @@ class LocalFlow(unittest.TestCase):
         self.assertIn("is merged", self.refused("pr", "edit", "2", "--body", "too late"))
         self.assertIn("after a rejection", self.ok("pr", "view", "2"))
 
+    def test_pr_list_states_and_pr_comments_read_closed_and_merged_prs(self):
+        head = self.open_local_pr()  # PR #2
+        self.assertEqual(self.ok("pr", "list", "--state", "merged"), "")
+        self.assertEqual(self.ok("pr", "comments", "2"), "")  # no conversation yet
+        self.ok("pr", "review", "2", "--verdict", "APPROVE", "--sha", head, "--body", "Looks right.", cwd=self.rev)
+        comments = self.ok("pr", "comments", "2")
+        for text in ("(review: APPROVE at " + head[:12] + ")", "Looks right."):
+            self.assertIn(text, comments)
+        self.ok("pr", "merge", "2", cwd=self.rev)
+        self.assertEqual(self.ok("pr", "list").strip(), "")  # default: open only
+        self.assertIn("#2\tfeat: v2\tfeat/1-v2 -> main\tmerged", self.ok("pr", "list", "--state", "merged"))
+        self.assertEqual(self.ok("pr", "list", "--state", "all"), self.ok("pr", "list", "--state", "merged"))
+        self.assertEqual(self.ok("pr", "list", "--state", "closed"), "")  # local PRs are open or merged
+        self.assertIn("Looks right.", self.ok("pr", "comments", "2"))  # a merged PR's conversation
+        self.refused("pr", "comments", "1")  # an Issue
+        self.refused("pr", "list", "--state", "bogus", code=2)
+
+    def test_pr_checks_shows_the_tail_of_a_red_gate_and_changes_nothing(self):
+        self.open_local_pr()
+        (self.rev / "scripts" / "gate.sh").write_text("#!/bin/sh\nseq 1 200\necho 'step lint failed' >&2\nexit 1\n")
+        out = self.ok("pr", "checks", "2", cwd=self.rev)
+        self.assertIn("step lint failed", out)
+        self.assertIn("gate: fail (exit 1)", out)
+        self.assertIn("\n200\n", out)
+        self.assertNotIn("\n100\n", out)  # only the tail
+        (self.rev / "scripts" / "gate.sh").write_text("#!/bin/sh\nexit 0\n")
+        self.assertIn("gate: pass", self.ok("pr", "checks", "2", cwd=self.rev))
+        (self.rev / "scripts" / "gate.sh").write_text("#!/bin/sh\nexit 127\n")
+        self.assertIn("the gate could not run", self.refused("pr", "checks", "2", cwd=self.rev, code=2))
+        self.refused("pr", "checks", "2")  # not at the PR head: the main worktree
+
     def test_stacked_pr_must_target_base(self):
         git("worktree", "add", "-q", "-b", "feat/1-a", str(self.impl), cwd=self.main)
         (self.impl / "a.txt").write_text("a\n")
@@ -651,6 +682,55 @@ class GitHubFlow(unittest.TestCase):
         result = self.tf("pr", "edit", "2", "--body-file", str(template), cwd=self.rev)
         self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
         self.assertEqual(self.gh_state()["prs"]["2"]["body"], "Closes #1")
+
+    def test_pr_checks_names_the_failing_check_and_prints_its_failed_step_log(self):
+        # #305 A1, against the fake gh only: no real run was made
+        head = self.open_pr()
+        link = "https://github.com/me/repo/actions/runs/777/job/888"
+        state = self.gh_state()
+        state["checks"][head] = [{"name": "gate", "bucket": "fail", "link": link}, {"name": "lint", "bucket": "pass", "link": "x"}]
+        state["run_logs"] = {"777": "\n".join(f"line {i}" for i in range(1, 201)) + "\ntest_x FAILED"}
+        self.state.write_text(json.dumps(state))
+        before = {k: v for k, v in self.gh_state().items() if k != "reads"}  # the fake counts the reads it answers
+        out = self.ok("pr", "checks", "2", cwd=self.rev)
+        for text in ("gate: fail", "lint: pass", f"link: {link}", "test_x FAILED", "line 200"):
+            self.assertIn(text, out)
+        self.assertNotIn("line 100\n", out)  # the tail of the log, not all of it
+        self.assertEqual({k: v for k, v in self.gh_state().items() if k != "reads"}, before)  # nothing was written
+        gate = self.tf("pr", "gate", "2", cwd=self.rev)  # tf pr gate itself still prints only the checks
+        self.assertEqual(gate.returncode, 1, gate.stdout + gate.stderr)
+        self.assertNotIn("test_x FAILED", gate.stdout)
+        state = self.gh_state()
+        state["run_log_error"] = True
+        self.state.write_text(json.dumps(state))
+        out = self.ok("pr", "checks", "2", cwd=self.rev)  # a failed log read does not hide the checks
+        self.assertIn("gate: fail", out)
+        self.assertIn("failed-step log unreadable", out)
+
+    def test_pr_checks_reports_a_missing_gate_and_an_unreadable_ci(self):
+        head = self.open_pr()
+        self.assertIn("gate: missing", self.ok("pr", "checks", "2", cwd=self.rev))
+        self.set_check_seq(head, ["error"])
+        self.assertIn("could not read CI", self.code(3, "pr", "checks", "2", cwd=self.rev))
+
+    def test_pr_list_states_and_pr_comments_read_closed_and_merged_prs(self):
+        self.open_pr()  # PR #2
+        state = self.gh_state()
+        state["prs"]["3"] = {"title": "chore: x", "body": "b", "head": "chore/3-x", "base": "main", "state": "CLOSED",
+                             "oid": "1" * 40, "comments": [{"author": {"login": "dependabot"}, "createdAt": "2026-01-01T00:00:00Z",
+                                                            "body": "Superseded by #4."}]}
+        state["prs"]["4"] = {"title": "chore: y", "body": "b", "head": "chore/4-y", "base": "main", "state": "MERGED", "oid": "2" * 40}
+        self.state.write_text(json.dumps(state))
+        self.assertEqual([l.split("\t")[0] for l in self.ok("pr", "list").splitlines()], ["#2"])
+        self.assertEqual([l.split("\t")[0] for l in self.ok("pr", "list", "--state", "closed").splitlines()], ["#3"])
+        self.assertIn("#4\tchore: y\tchore/4-y -> main\tmerged", self.ok("pr", "list", "--state", "merged"))
+        self.assertEqual([l.split("\t")[0] for l in self.ok("pr", "list", "--state", "all").splitlines()], ["#2", "#3", "#4"])
+        self.code(2, "pr", "list", "--state", "bogus")
+        out = self.ok("pr", "comments", "3")  # a closed PR's conversation: why it closed
+        self.assertIn("--- 2026-01-01T00:00:00Z dependabot (comment)\nSuperseded by #4.", out)
+        self.ok("pr", "review", "2", "--verdict", "REQUEST_CHANGES", "--sha", git("rev-parse", "HEAD", cwd=self.rev),
+                "--body", "Fix the thing.", cwd=self.rev)
+        self.assertIn("fake (review: COMMENTED)\nFix the thing.", self.ok("pr", "comments", "2"))
 
     def test_gate_waits_for_pending_checks(self):
         head = self.open_pr()

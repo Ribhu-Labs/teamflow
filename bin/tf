@@ -12,7 +12,9 @@
     tf issue close N
     tf pr create --title T (--body B | --body-file F) [--base B]   # F may be - for stdin
     tf pr edit N [--title T] [--body B | --body-file F]   # F may be - for stdin; at least one flag; refused while claimed or approved
-    tf pr list
+    tf pr list [--state open|closed|merged|all]   # default open; a state other than open adds a state column
+    tf pr comments N                             # the PR's conversation (author, time, body), open or not
+    tf pr checks N                               # read-only: each check, and the failed-step log of a red one
     tf pr view N
     tf pr checkout N                             # review team worktree only
     tf pr claim N | tf pr release N
@@ -308,11 +310,16 @@ class Local:
                        "branch": branch, "base": base, "state": "open", "reviews": []})
         print(f"#{n} ({branch} -> {base})")
 
-    def pr_list(self):
+    def pr_list(self, state="open"):
         for path in sorted(self.items.glob("*.json"), key=lambda p: int(p.stem)):
             r = json.loads(read_file(path))
-            if r["kind"] == "pr" and r["state"] == "open":
-                print(f"#{r['number']}\t{r['title']}\t{r['branch']} -> {r['base']}")
+            if r["kind"] == "pr" and state in ("all", r["state"]):
+                print(f"#{r['number']}\t{r['title']}\t{r['branch']} -> {r['base']}" + ("" if state == "open" else f"\t{r['state']}"))
+
+    def pr_comments(self, n):
+        # A local PR's conversation is its reviews; a record keeps no author.
+        for v in self._load(n, "pr")["reviews"]:
+            print(f"--- {v['at']} - (review: {v['verdict']} at {v['sha'][:12]})\n{v['body']}")
 
     def pr_view(self, n):
         r = self._load(n, "pr")
@@ -361,20 +368,31 @@ class Local:
             pass
         print(f"#{n}: released")
 
-    def pr_gate(self, n):
+    def run_gate(self, n, capture=False):
+        """Run scripts/gate.sh in this worktree, which must be at #n's head: (exit code, its output if `capture`)."""
         r = self._load(n, "pr")
         if git("rev-parse", "HEAD") != self._tip(r):
             raise Refused(f"this worktree is not at #{n}'s head; run tf pr checkout {n} first")
         if not os.access("scripts/gate.sh", os.X_OK):
             raise SetupError("the gate could not run: scripts/gate.sh is missing or not executable")
         try:
-            code = subprocess.run(["./scripts/gate.sh"]).returncode
+            result = subprocess.run(["./scripts/gate.sh"], text=True, **({"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT} if capture else {}))
         except OSError as e:  # an interpreter that does not exist
             raise SetupError(f"the gate could not run: {e}") from None
+        code = result.returncode
         if code in (126, 127) or code < 0:  # not executable, not found, or killed by a signal (negative)
             raise SetupError("the gate could not run: scripts/gate.sh " + (f"was killed by signal {-code}" if code < 0 else f"exited {code}"))
-        if code:
+        return code, result.stdout
+
+    def pr_gate(self, n):
+        if self.run_gate(n)[0]:
             sys.exit(1)  # red: gate.sh's own code (1, 2, 3) must not read as setup or a STOP
+
+    def pr_checks(self, n):
+        """Read-only view of the gate: runs scripts/gate.sh again and prints the tail of its output and the result."""
+        code, output = self.run_gate(n, capture=True)
+        print("\n".join(output.splitlines()[-LOG_TAIL:]))
+        print(f"{GATE}: " + ("pass" if code == 0 else f"fail (exit {code})"))
 
     def pr_review(self, n, verdict, sha, body):
         r = self._load(n, "pr")
@@ -451,6 +469,7 @@ def gate_timing():
     return wait, poll
 
 
+LOG_TAIL = 80  # lines of a failed-step log or local gate output that `tf pr checks` prints
 CHECK_FIELDS = "name,bucket,state,workflow,event,link,startedAt,completedAt,description"  # what `gh pr checks --json` accepts, run against gh 2.103.3
 
 
@@ -556,9 +575,42 @@ class GitHub:
         git("push", "--quiet", "-u", self.remote, branch)
         print(self.gh("pr", "create", "--base", base, "--head", branch, "--title", title, "--body", body))
 
-    def pr_list(self):
-        for p in json.loads(self.gh("pr", "list", "--state", "open", "--json", "number,title,headRefName,baseRefName")):
-            print(f"#{p['number']}\t{p['title']}\t{p['headRefName']} -> {p['baseRefName']}")
+    def pr_list(self, state="open"):
+        for p in json.loads(self.gh("pr", "list", "--state", state, "--json", "number,title,headRefName,baseRefName,state", "--limit", "200")):
+            print(f"#{p['number']}\t{p['title']}\t{p['headRefName']} -> {p['baseRefName']}" + ("" if state == "open" else f"\t{p['state'].lower()}"))
+
+    def pr_comments(self, n):
+        pr = self.read(f"#{n}", self.gh, "pr", "view", str(n), "--json", "comments,reviews")
+        items = [(c["createdAt"], c["author"]["login"], "comment", c["body"]) for c in pr["comments"]] + \
+                [(v["submittedAt"], v["author"]["login"], f"review: {v['state']}", v["body"]) for v in pr["reviews"] if v["body"]]
+        for at, author, kind, text in sorted(items, key=lambda i: i[0]):
+            print(f"--- {at} {author} ({kind})\n{text}")
+
+    def pr_checks(self, n):
+        """Read-only: each check of the PR, and for a failed one its link and the tail of its failed-step log
+        (`gh run view <run id> --log-failed`, the run id read from the check's link; run against fake gh only)."""
+        try:
+            checks = self.checks(n, required=False)
+        except RuntimeError as e:
+            raise Unreadable(f"could not read CI: {e}") from None
+        if GATE not in {c["name"] for c in checks}:
+            print(f"{GATE}: missing (#{n} has no `{GATE}` check)")
+        for c in checks:
+            print(f"{c['name']}: {c['bucket']}")
+            if c["bucket"] not in ("fail", "cancel"):
+                continue
+            print(f"  link: {c.get('link', '-')}")
+            run_id = re.search(r"/runs/(\d+)", c.get("link") or "")
+            if not run_id:
+                print("  failed-step log: no run id in the link")
+                continue
+            try:
+                log = self.gh("run", "view", run_id.group(1), "--log-failed")
+            except RuntimeError as e:
+                print(f"  failed-step log unreadable: {e}")
+                continue
+            print(f"  failed-step log (last {LOG_TAIL} lines):")
+            print("\n".join("    " + line for line in log.splitlines()[-LOG_TAIL:]))
 
     def pr_view(self, n):
         pr = self.head(n, ",mergeStateStatus,autoMergeRequest")
@@ -969,8 +1021,8 @@ def main():
     group = c.add_mutually_exclusive_group()
     group.add_argument("--body")
     group.add_argument("--body-file")
-    pr.add_parser("list")
-    for verb in ("view", "checkout", "claim", "release", "gate", "merge"):
+    pr.add_parser("list").add_argument("--state", choices=["open", "closed", "merged", "all"], default="open")
+    for verb in ("view", "comments", "checks", "checkout", "claim", "release", "gate", "merge"):
         pr.add_parser(verb).add_argument("n", type=int)
     c = pr.add_parser("diff")
     c.add_argument("n", type=int)
@@ -998,7 +1050,9 @@ def main():
         else:
             {"create": lambda: f.pr_create(a.title, body(a), a.base or f.cfg["base"]),
              "edit": lambda: f.pr_edit(a.n, *edit_pr(a)),
-             "list": f.pr_list,
+             "list": lambda: f.pr_list(a.state),
+             "comments": lambda: f.pr_comments(a.n),
+             "checks": lambda: f.pr_checks(a.n),
              "view": lambda: f.pr_view(a.n),
              "checkout": lambda: f.pr_checkout(a.n),
              "claim": lambda: f.pr_claim(a.n),

@@ -77,7 +77,8 @@ another way: record that check as not verified and say what was refused
    HEAD` must equal the pinned SHA; if it does not, STOP: the head moved.
 4. **Gate.** `tf pr gate <N>`, with a Bash timeout above the wait of
    `TF_GATE_WAIT` (for example 600000 ms). Exit 1 is a red gate, a `blocker`
-   (list the output); continue, to give the author the full picture. Exit 2
+   (list the output, and `tf pr checks <N>` for the failing check and the tail of
+   its failed-step log); continue, to give the author the full picture. Exit 2
    or 3 (locally, exit 2 also means the gate could not run) is a STOP: the gate
    is not verified and no verdict is recorded.
 5. **Specialists.** Spawn all five in parallel, each with this prompt and

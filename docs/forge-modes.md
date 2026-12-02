@@ -40,6 +40,13 @@ has no wait, read in `bin/tf`), bounded by
 `TF_GATE_WAIT` and polled every `TF_GATE_POLL`; if your CI takes long, see
 `tf --help` for both settings and how long the wait can run.
 
+Three read-only commands work in both modes: `tf pr checks N` (the checks, and the
+failed-step log of a red one; locally the tail of a fresh `scripts/gate.sh` run),
+`tf pr comments N` and `tf pr list --state open|closed|merged|all`. Against real
+GitHub they were not run: the tests use the fake `gh` (`gh run view --log-failed`
+and the `comments` and `reviews` fields of `gh pr view --json` were read from
+`gh` 2.106.0's help, not run on a PR).
+
 `tf mode` then prints `github`. If `gh` is missing, logged out, or the
 remote isn't GitHub, every `tf` command stops with exit 2 rather than
 falling back to local.

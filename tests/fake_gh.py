@@ -32,6 +32,9 @@ as gh's source does (read, not run). "merge_error" makes any `pr merge` fail wit
 The rules API (`repos/<slug>/rules/branches/<base>`, read-only) answers with a `required_status_checks` rule naming
 the contexts of "rule_contexts", else `gate` and `teamflow/code-review` when "required" is set, else no rules;
 "rules_error" makes it fail with an HTTP 500. The answer's shape follows one real call on this repository.
+"run_logs" maps a run id to the text `run view <id> --log-failed` prints ("run_log_error" makes it fail with an HTTP 502).
+A PR's "comments" key is its list of comments, as gh prints them (`author.login`, `createdAt`, `body`); `pr view --json reviews`
+answers the reviews made by `pr review`. `pr list --state open|closed|merged|all` filters by the PR's "state".
 "read_fault" maps "view" (`pr view`) or "status" (the commit status read) to {"after": n, "mode": "error" | "garbage"}:
 that read succeeds n times, then fails with an HTTP 502 (error) or prints non-JSON and exits 0 (garbage).
 """
@@ -93,6 +96,9 @@ def pr_json(state, n):
     return {"title": p["title"], "body": p["body"], "state": p["state"], "headRefName": p["head"],
             "baseRefName": p["base"], "headRefOid": head, "files": [{"path": f} for f in files],
             "mergeStateStatus": p.get("merge_state", "CLEAN"),
+            "comments": p.get("comments", []),
+            "reviews": [{"author": {"login": "fake"}, "submittedAt": "2026-01-02T00:00:00Z", "state": "COMMENTED", "body": r["body"]}
+                        for r in state["reviews"] if r["pr"] == n],
             "autoMergeRequest": {"enabledBy": {"login": "fake"}, "mergeMethod": "SQUASH"} if p.get("auto_merge") else None}
 
 
@@ -159,8 +165,10 @@ def main():
             save(state)
             print(f"https://github.com/me/repo/pull/{n}")
         elif verb == "list":
-            print(json.dumps([{"number": int(n), "title": p["title"], "headRefName": p["head"], "baseRefName": p["base"]}
-                              for n, p in state["prs"].items() if p["state"] == "OPEN"]))
+            shown = {"open": ["OPEN"], "closed": ["CLOSED"], "merged": ["MERGED"],
+                     "all": ["OPEN", "CLOSED", "MERGED"]}[opt(rest, "--state") or "open"]
+            print(json.dumps([{"number": int(n), "title": p["title"], "headRefName": p["head"], "baseRefName": p["base"],
+                               "state": p["state"]} for n, p in state["prs"].items() if p["state"] in shown]))
         elif verb == "view":
             fault(state, "view")
             wanted = (opt(rest, "--json") or "").split(",")
@@ -231,6 +239,13 @@ def main():
             else:
                 state["prs"][rest[0]]["state"] = "MERGED"
             save(state)
+        return
+
+    if noun == "run" and verb == "view":
+        if state.get("run_log_error"):
+            print("gh: HTTP 502", file=sys.stderr)
+            sys.exit(1)
+        print(state.get("run_logs", {}).get(rest[0], ""))
         return
 
     if noun == "api":
