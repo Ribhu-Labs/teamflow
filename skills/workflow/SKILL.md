@@ -246,18 +246,50 @@ Every report, PR body, review and Issue states only what you observed.
 ## Messaging
 - Lead with status, then detail. Keep it short.
 - No progress updates mid-task unless blocked. Do not poll.
-- Leads and workers report by final message. Leads return after their workers where the harness makes them wait: interactive, and `-p` or the SDK with fork mode on. Teamflow does not support `-p` with fork mode off. A restarted run stops and asks.
-- A subagent reports with its final message: it calls `SubagentHandback`
-  when it has that tool (async spawns, where plain final text is not
-  delivered), otherwise it ends its turn. In a STOP case the blocker is its
-  final message, and it does not wait for a reply.
-- A subagent's mid-task message goes only to `SendMessage(to: "team-lead")`,
-  never `"main"` or the lead's session name: neither works in both spawn
-  modes.
-- A teammate's final message arrives as an idle-notification `result`; an
-  async subagent's (unnamed, or any `isolation: "worktree"` spawn) arrives as
-  a `[Subagent hand-back]`. Leads answer with
-  `SendMessage(to: "<agent ID>")`, which resumes it.
+- Leads and workers report by final message. A restarted run stops and asks.
+- **How a report is sent.** A subagent that has the `SubagentHandback` tool
+  reports by calling it, and its plain final text is not delivered (async
+  spawns); one without it ends its turn. A call uses the agent's one report:
+  a second call in the same run can be refused ("Nothing was sent: an earlier
+  report of yours was already delivered ... Use SendMessage to send anything
+  further, then stop"; seen in session transcripts, why it is sometimes
+  accepted is not established). Read from the Claude Code 2.1.331 build, not
+  run: the hand-back contract is armed only when the spawner is in `auto`
+  permission mode; otherwise a subagent's plain final text is delivered as
+  its result. In a STOP case the blocker is its final message, and it does
+  not wait for a reply.
+- **Waiting (the one statement of the rule; the lead prompts point here).**
+  While any worker a lead spawned has not handed back, the lead ends its turn
+  with plain text and does not call `SubagentHandback`. Observed (the
+  #316 case, session transcripts) and read from the 2.1.331 build: the
+  harness parks a lead that ends its turn with an unnamed async child live,
+  and the child's hand-back wakes it; that is the wait. A lead that hands
+  back early has used its report, and the worker's real report then reaches
+  the main thread (the manager), not the lead.
+- **Woken is not resumed.** A lead woken by a worker's hand-back or by a
+  task-notification never calls `SubagentHandback` only to acknowledge it: if
+  workers are still live it ends its turn with plain text; when the last
+  worker's report has arrived it sends its full report. The one
+  acknowledgement left is impl-lead's one-line acknowledgement after a resume
+  *by the manager* that leaves nothing new (`agents/impl-lead.md`): it
+  answers the manager's message, never a worker's report or a notification.
+- **Leads and `-p`.** Interactive, leads returned after their workers
+  (`docs/running.md`, "What was run", one run). Under `-p` or the SDK this
+  is not verified. A scratch `-p` run (Claude Code 2.1.331, haiku, no
+  plugins, fork mode left at its default, not verified whether on) gave the
+  subagents no `SubagentHandback`: the lead's first plain-text turn end was
+  taken as its report and both workers' reports went to the main thread.
+  Teamflow does not support `-p` with fork mode off.
+- A subagent's mid-task message goes to `SendMessage(to: "main")`, the
+  address the `SendMessage` tool documents for background subagents ("The
+  main conversation"). Not run: whether a message from a depth-2 worker
+  reaches the manager or its lead in practice is not verified. `"team-lead"`
+  is an agent-team address (`docs/running.md`, "Agent teams"; not
+  recommended), so it is not used.
+- A final message arrives as an idle-notification `result`, or, for an async
+  subagent (unnamed, or any `isolation: "worktree"` spawn), as a `[Subagent
+  hand-back]`. Leads answer with `SendMessage(to: "<agent ID>")`, which
+  resumes it.
 - Escalate to the human, not just your lead, when a file-ownership conflict
   cannot be resolved, a critical security problem is found, or a loop
   iteration produces more high-severity Issues than it resolves: a lead puts

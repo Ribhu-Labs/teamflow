@@ -80,7 +80,8 @@ review team; `teamflow:code-reviewer` is now archived in
 implementation. The lead's report reached the manager only after the
 reviewer was done: it ended its turn while each worker ran and was resumed
 when the worker finished. That timing comes from hook events and is observed
-for one run only. **Not run:** the subagent panel, the update path,
+for one run only; later sessions had leads that handed back before their
+workers had reported (#319), so it is not evidence the wait always holds. **Not run:** the subagent panel, the update path,
 `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS`, a restart, a per-PR round with the
 review team (review-lead and its five specialists, as merged on `main`; only
 the old code-reviewer path above ran), a post-merge review and its loop, a
@@ -165,9 +166,13 @@ from goal to merged PR is not verified.**
   run. The documented default, `600000`, ends the idle wait and drops the
   partial result, and `0` waits indefinitely. This is from the Claude Code
   docs, not tested with teamflow.
-- Leads return after their workers where the harness makes them wait:
-  interactive, and `-p` or the SDK with fork mode on. Teamflow does not
-  support `-p` with fork mode off. A restarted run stops and asks, except a
+- Leads return after their workers interactively (one run, see **What was
+  run**). Under `-p` or the SDK that is not verified: a scratch `-p` run
+  (Claude Code 2.1.331, haiku, no plugins, fork mode left at its default, not
+  verified whether on) gave the subagents no `SubagentHandback`, took the
+  lead's first plain-text turn end as its report, and sent both workers'
+  reports to the main thread. Teamflow does not support `-p` with fork mode
+  off. A restarted run stops and asks, except a
   fresh headless restart, which keeps no state and starts at Phase 0.
 
 **After an update,** start a fresh `claude --agent teamflow:manager`; never
