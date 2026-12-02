@@ -119,6 +119,11 @@ class LocalFlow(unittest.TestCase):
         self.assertIn("#2", self.ok("pr", "create", "--title", "feat: v2", "--body-file", str(self.body), cwd=self.impl))
         self.refused("issue", "edit", "2", "--add-label", "x")  # a PR is not an Issue
 
+    def test_issue_create_refuses_a_control_character_in_the_title(self):
+        for bad in ("a\nb", "a\tb", "a\x1bb", "a\x85b"):  # C0 (newline, tab, ESC) and C1: each could fake an `issue list` line or column
+            self.assertIn("invalid title", self.refused("issue", "create", "--title", bad, "--body", "b", code=2))
+        self.refused("issue", "view", "1")  # nothing was created
+
     def test_body_from_stdin_is_stored_verbatim(self):
         # a quoted heredoc on stdin: the shell expands nothing, apostrophes included
         body = "It doesn't `rm -rf /`, and $HOME stays literal: it's text.\n"
