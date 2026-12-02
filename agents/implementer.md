@@ -82,3 +82,15 @@ scope.
    states (the gate table, the `Closes` lines), replace the body with
    `tf pr edit <N> --body-file -` and a quoted heredoc, never `gh pr edit`
    (workflow rules, "Opening a PR").
+
+## Long commands and your report
+Run the gate, `tf pr gate` and test suites in the foreground with the long
+Bash timeout (600000 ms); never use `run_in_background` for them. If a
+command you started is moved to the background anyway, wait for its
+completion notification before you end a turn or call `SubagentHandback`:
+never hand back while a command you started is still running, and leave no
+wait loop or helper running when you report. After your report is sent, if
+you are woken with nothing new to report, do not send a second one: use
+`SendMessage` for anything further, then stop (the harness's own instruction
+when it refuses a second report; whether a later plain-text stop is enforced
+again is not settled).
