@@ -78,8 +78,8 @@ another way: record that check as not verified and say what was refused
 4. **Gate.** `tf pr gate <N>`, with a Bash timeout above the wait of
    `TF_GATE_WAIT` (for example 600000 ms). Exit 1 is a red gate, a `blocker`
    (list the output); continue, to give the author the full picture. Exit 2
-   or 3, or a gate that could not run (read the output before calling it
-   red), is a STOP: the gate is not verified and no verdict is recorded.
+   or 3 (locally, exit 2 also means the gate could not run) is a STOP: the gate
+   is not verified and no verdict is recorded.
 5. **Specialists.** Spawn all five in parallel, each with this prompt and
    nothing more (the PR number, branch, Issue and head SHA; naming risks,
    files or prior findings undermines independence):

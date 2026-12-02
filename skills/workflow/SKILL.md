@@ -295,10 +295,13 @@ status that failed or was not JSON on GitHub, or after the wait of `tf pr gate`
 or `tf pr merge`, CI still running or unreadable), 4 the verdict of `tf pr review
 --verdict APPROVE` is recorded but auto-merge was not armed (its status
 stays set; Review and merge, *Merge*, says what to do). Exit 3 is a STOP, not a
-retry signal. `tf pr gate` exits 1 for a red gate in both modes (locally, any
-nonzero result of `scripts/gate.sh`, so also a gate that could not run: read
-its output). On GitHub it reports a red check as soon as every check has
-finished, but a missing `gate` check (exit 2), unreadable CI and pending
+retry signal. `tf pr gate` exits 1 for a red gate in both modes (locally, a
+nonzero result of `scripts/gate.sh` other than the next case). Locally a gate
+that could not run is exit 2 with a `the gate could not run` line: a missing or
+non-executable `scripts/gate.sh`, an exit of 126 or 127, a signal, or an
+interpreter that does not exist. A `scripts/gate.sh` that runs to the end and
+exits 1 is red, whatever failed inside it. On GitHub it reports a red check as
+soon as every check has finished, but a missing `gate` check (exit 2), unreadable CI and pending
 checks (exit 3) only after the full `TF_GATE_WAIT`. `tf pr merge` on GitHub
 uses the same codes: without a ruleset requiring both contexts, exit 1 is a
 red `gate` check or a failed merge, exit 2 a missing `gate` check or a bad
@@ -482,8 +485,9 @@ rules below are the one statement; the agent prompts point here.
   `tf pr gate` refuses a worktree not at the head), then `tf pr gate <N>`,
   after the claim and before the specialists, with the long Bash timeout (exit codes: Issues and PRs,
   `tf`). Exit 1 (red) is a `blocker`; the round continues, to give the
-  implementer the whole picture. A gate that could not run, or exit 2 or 3,
-  is a STOP: the gate is not verified and no verdict is recorded.
+  implementer the whole picture. Exit 2 or 3 (locally, exit 2 includes a gate
+  that could not run) is a STOP: the gate is not verified and no verdict is
+  recorded.
 - **Specialists.** Five fresh specialists every round, in parallel, each
   prompted with only the PR number, branch, Issue and the head SHA
   review-lead pinned from `tf pr view <N>` (#258 D7, D11; the SHA is a pin,

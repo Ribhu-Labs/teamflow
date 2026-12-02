@@ -15,7 +15,7 @@
     tf pr view N
     tf pr checkout N                             # review team worktree only
     tf pr claim N | tf pr release N
-    tf pr gate N
+    tf pr gate N                                 # local: exit 2 if scripts/gate.sh could not run, 1 if it is red
     tf pr diff N [PATH ...]                      # base...head, after tf pr checkout
     tf pr review N --verdict APPROVE|REQUEST_CHANGES --sha SHA (--body B | --body-file F)   # F may be - for stdin
     tf pr merge N
@@ -335,9 +335,15 @@ class Local:
         if git("rev-parse", "HEAD") != self._tip(r):
             raise Refused(f"this worktree is not at #{n}'s head; run tf pr checkout {n} first")
         if not os.access("scripts/gate.sh", os.X_OK):
-            raise SetupError("scripts/gate.sh is missing or not executable")
-        if subprocess.run(["./scripts/gate.sh"]).returncode:
-            sys.exit(1)  # gate.sh's own code (2, 3, 127, a signal) must not read as setup or a STOP
+            raise SetupError("the gate could not run: scripts/gate.sh is missing or not executable")
+        try:
+            code = subprocess.run(["./scripts/gate.sh"]).returncode
+        except OSError as e:  # an interpreter that does not exist
+            raise SetupError(f"the gate could not run: {e}") from None
+        if code in (126, 127) or code < 0:  # not executable, not found, or killed by a signal (negative)
+            raise SetupError("the gate could not run: scripts/gate.sh " + (f"was killed by signal {-code}" if code < 0 else f"exited {code}"))
+        if code:
+            sys.exit(1)  # red: gate.sh's own code (1, 2, 3) must not read as setup or a STOP
 
     def pr_review(self, n, verdict, sha, body):
         r = self._load(n, "pr")

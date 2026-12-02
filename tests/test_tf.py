@@ -152,14 +152,23 @@ class LocalFlow(unittest.TestCase):
         self.ok("pr", "gate", "2", cwd=self.rev)
         self.assertIn("+v2", self.ok("pr", "diff", "2", "app.txt", cwd=self.rev))
         self.assertEqual(self.ok("pr", "diff", "2", "nothing.txt", cwd=self.rev).strip(), "")
-        self.assertEqual(self.tf("pr", "gate", "2", cwd=self.rev, env={"GATE_EXIT": "1"}).returncode, 1)
-        # a gate.sh killed by a signal (subprocess reports a negative code) is red too, not a crash
-        (self.rev / "scripts" / "gate.sh").write_text("#!/bin/sh\nkill -KILL $$\n")
-        result = self.tf("pr", "gate", "2", cwd=self.rev)
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        git("checkout", "--quiet", "--", "scripts/gate.sh", cwd=self.rev)
-        # a gate.sh exit of 2, 3 or 127 must not read as a setup problem or a STOP: any red is exit 1
-        for gate_exit in ("2", "3", "127"):
+        # #94: a gate that could not run is exit 2 with one named line, never exit 1 (red): a signal, 126, 127,
+        # a missing or non-executable script, an interpreter that does not exist
+        def could_not_run(script, **kw):
+            (self.rev / "scripts" / "gate.sh").write_text(script)
+            result = self.tf("pr", "gate", "2", cwd=self.rev, **kw)
+            git("checkout", "--quiet", "--", "scripts/gate.sh", cwd=self.rev)
+            self.assertEqual(result.returncode, 2, script + result.stdout + result.stderr)
+            self.assertIn("the gate could not run", result.stderr)
+        could_not_run("#!/bin/sh\nkill -KILL $$\n")
+        could_not_run("#!/bin/sh\nexit 126\n")
+        could_not_run("#!/bin/sh\nexit 127\n")
+        could_not_run("#!/nonexistent/interpreter\n")
+        (self.rev / "scripts" / "gate.sh").chmod(0o644)
+        self.assertIn("the gate could not run", self.refused("pr", "gate", "2", cwd=self.rev, code=2))
+        (self.rev / "scripts" / "gate.sh").chmod(0o755)
+        # a gate.sh exit of 1, 2 or 3 is red (exit 1): its own code must not read as a setup problem or a STOP
+        for gate_exit in ("1", "2", "3"):
             self.assertEqual(self.tf("pr", "gate", "2", cwd=self.rev, env={"GATE_EXIT": gate_exit}).returncode, 1, gate_exit)
 
         first = git("rev-parse", "HEAD", cwd=self.rev)
