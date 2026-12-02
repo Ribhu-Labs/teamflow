@@ -205,6 +205,12 @@ def main():
             want = (opt(rest, "--json") or "").split(",")  # like gh, answer only the fields asked for
             print(json.dumps([{k: v for k, v in c.items() if k in want} for c in checks]))
             sys.exit(8 if pending else 0)
+        elif verb == "edit":  # `pr edit N --title T --body B`: replaces what is given
+            pr = state["prs"][rest[0]]
+            for field, flag in (("title", "--title"), ("body", "--body")):
+                if opt(rest, flag) is not None:
+                    pr[field] = opt(rest, flag)
+            save(state)
         elif verb == "review":
             state["reviews"].append({"pr": rest[0], "body": opt(rest, "--body")})
             save(state)

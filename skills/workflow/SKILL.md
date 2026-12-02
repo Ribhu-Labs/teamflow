@@ -461,6 +461,17 @@ unedited template, and pushes the branch first on GitHub. The body carries
 `Closes #<n>` for each resolved Issue. It is a hint for the reviewer, never
 evidence.
 
+To change an open PR's body or title afterwards (a fix round that changes the
+gate table or the `Closes` lines), never `gh pr edit`:
+```bash
+tf pr edit <N> --title '<new title>' --body-file - <<'EOF'
+<the new body>
+EOF
+```
+It needs at least one of `--title`, `--body`, `--body-file`, and refuses (exit 3)
+a PR that is not open, one claimed for review, and one with an `APPROVE` for its
+current head, because the body's `Closes` lines decide what the merge closes.
+
 ## Review and merge
 Every PR is reviewed by the review team before it merges, in rounds. The
 rules below are the one statement; the agent prompts point here.

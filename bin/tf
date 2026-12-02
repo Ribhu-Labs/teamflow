@@ -11,6 +11,7 @@
     # a label is non-empty, printable, with no comma, on create and edit (else exit 2)
     tf issue close N
     tf pr create --title T (--body B | --body-file F) [--base B]   # F may be - for stdin
+    tf pr edit N [--title T] [--body B | --body-file F]   # F may be - for stdin; at least one flag; refused while claimed or approved
     tf pr list
     tf pr view N
     tf pr checkout N                             # review team worktree only
@@ -69,7 +70,8 @@ TF_GATE_POLL a finite number > 0, else exit 2 (also for `tf pr merge`).
 Exit codes: 0 ok, 1 error, 2 setup or usage problem, 3 refused because of PR
 state (claimed, moved head, no approval, PR state unreadable, or after the wait of
 tf pr gate or tf pr merge, CI still running or unreadable), 4 the verdict of tf pr review is
-recorded but auto-merge was not armed. Exit 3 is a STOP, not a retry signal.
+recorded but auto-merge was not armed. (tf pr edit refuses, exit 3, a PR that is not open, one
+that is claimed, and one with an APPROVE for its current head.) Exit 3 is a STOP, not a retry signal.
 """
 
 import argparse
@@ -163,6 +165,21 @@ def check_publishable(base):
 def check_body(text):
     if os.path.isfile(TEMPLATE) and read_file(TEMPLATE).strip() == text.strip():
         raise Refused(f"the PR body is the unmodified {TEMPLATE}; fill it in first")
+
+
+def refuse_edit(n, state, claimed, approved):
+    """Why `tf pr edit` must not change #n: it is not open, a review is in progress, or an APPROVE stands for
+    its head (the body's Closes lines would change what the review approved)."""
+    if state != "open":
+        raise Refused(f"#{n} is {state}")
+    if claimed:
+        raise Refused(f"#{n} is claimed: a review is in progress; edit it after the verdict")
+    if approved:
+        raise Refused(f"#{n} has an APPROVE for its current head; an edit now would change what was approved")
+
+
+def edited(n, title, body):
+    return f"#{n}: edited " + ", ".join(f for f, v in (("body", body), ("title", title)) if v is not None)
 
 
 def copy_env(main_tree):
@@ -267,6 +284,18 @@ class Local:
         print(f"#{n}: closed")
 
     # PRs
+
+    def pr_edit(self, n, title, body):
+        r = self._load(n, "pr")
+        last = r["reviews"][-1] if r["reviews"] else None
+        refuse_edit(n, r["state"], (self.claims / str(n)).is_dir(),
+                    bool(last) and last["verdict"] == "APPROVE" and last["sha"] == self._tip(r))
+        if title is not None:
+            r["title"] = title
+        if body is not None:
+            r["body"] = body
+        self._save(r)
+        print(edited(n, title, body))
 
     def pr_create(self, title, body, base):
         branch = check_publishable(base)
@@ -511,6 +540,15 @@ class GitHub:
         print(self.gh("issue", "close", str(n)))
 
     # PRs
+
+    def pr_edit(self, n, title, body):
+        pr = self.head(n)
+        latest = self.statuses(pr["headRefOid"])
+        state = latest[0]["state"] if latest else None
+        refuse_edit(n, pr["state"].lower(), state == "pending", state == "success")
+        self.gh("pr", "edit", str(n), *(["--title", title] if title is not None else []),
+                *(["--body", body] if body is not None else []))
+        print(edited(n, title, body))
 
     def pr_create(self, title, body, base):
         branch = check_publishable(base)
@@ -861,6 +899,16 @@ def body(a):
     return sys.stdin.read() if a.body_file == "-" else read_file(a.body_file)
 
 
+def edit_pr(a):
+    """(title, body) for tf pr edit; at least one is given, and a body is never the unedited template."""
+    text = body(a) if a.body is not None or a.body_file is not None else None
+    if a.title is None and text is None:
+        raise SetupError("pr edit needs --title, --body or --body-file")
+    if text is not None:
+        check_body(text)
+    return a.title, text
+
+
 def check_labels(labels):
     # A comma may split in gh (from gh's help text; unverified, #171) and fakes a second label in `issue list`; a control character (C0, DEL, C1
     # such as U+0085) fakes a line. isprintable also refuses other non-ASCII spaces and unassigned characters.
@@ -915,6 +963,12 @@ def main():
     c.add_argument("--title", required=True)
     body_args(c)
     c.add_argument("--base")
+    c = pr.add_parser("edit")
+    c.add_argument("n", type=int)
+    c.add_argument("--title")
+    group = c.add_mutually_exclusive_group()
+    group.add_argument("--body")
+    group.add_argument("--body-file")
     pr.add_parser("list")
     for verb in ("view", "checkout", "claim", "release", "gate", "merge"):
         pr.add_parser(verb).add_argument("n", type=int)
@@ -943,6 +997,7 @@ def main():
              "close": lambda: f.issue_close(a.n)}[a.verb]()
         else:
             {"create": lambda: f.pr_create(a.title, body(a), a.base or f.cfg["base"]),
+             "edit": lambda: f.pr_edit(a.n, *edit_pr(a)),
              "list": f.pr_list,
              "view": lambda: f.pr_view(a.n),
              "checkout": lambda: f.pr_checkout(a.n),
