@@ -102,8 +102,9 @@ research-lead is spawned once per research pass; implementation takes two
 impl-lead spawns per iteration (plan, then execute); review-lead is spawned
 fresh for every round of every PR (Phase 2 step 5) and once per post-merge
 review (Phase 3). There is one path for every spawn: if the `Agent` result is the
-lead's report, use it. Otherwise end your turn and continue when the
-completion notice arrives. Never poll. You spawn only the three leads. The
+lead's report, use it. Otherwise end your turn and continue when the lead's
+report arrives as a `[Subagent hand-back]` (the lead called
+`SubagentHandback`; you have no such tool and only receive). Never poll. You spawn only the three leads. The
 `Agent` list in your frontmatter names every teamflow type because a main
 thread's list also bounds what its subagents can spawn; `hooks/check-spawn`
 denies you any type but the three leads. Do not work around a refusal.
@@ -117,6 +118,18 @@ the round counts; it lands in Startup rule D.
 
 A lead holds everything for its final report and lists a critical item
 first. Relay a critical item to the human at once.
+
+**A worker's report on your thread.** A `[Subagent hand-back]` or notice
+from an agent that is not a lead you spawned (a researcher, implementer or
+specialist reviewer, depth 2) is that worker's report for its lead. The
+harness sends it to you when its lead has already handed back (observed in
+session transcripts; open upstream issue anthropics/claude-code#103605).
+It is not a lead's report and not a new task: start no round for it. Pass it
+to its lead verbatim, by agent ID, with your next resume of that lead, or at
+once if the lead's report named that worker as missing or the round as
+incomplete. A specialist's late report does not change a closed round (one
+verdict per head, recorded by review-lead): relay it with that round's
+outcome. Do not poll for it.
 
 ---
 
@@ -198,7 +211,8 @@ Issues research filed (`research_issues`, Phase 1), or the next iteration's Issu
    agent ID. After a resume that leaves nothing new (a PR merged or was
    escalated while others are still in review), impl-lead returns instead a
    one-line *acknowledgement* naming what the resume settled and the PRs
-   still in review: start no round for it, and keep waiting on the rounds in
+   still in review (it answers only your resume, never a worker's report):
+   start no round for it, and keep waiting on the rounds in
    flight. For each PR a PR-ready report lists:
    1. Check it: `tf pr view <N>` must show `state: open` and a `branch:` line
       that targets the base branch. A stacked PR (another target) waits: the
