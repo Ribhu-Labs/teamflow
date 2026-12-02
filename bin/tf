@@ -962,7 +962,7 @@ def edit_pr(a):
 
 
 def check_title(title):
-    # A newline or tab in a title fakes a line or column of `pr list`; same test as check_labels (C0, DEL and C1 included).
+    # A newline or tab in a title fakes a line or column of `pr list` or `issue list`; same test as check_labels (C0, DEL and C1 included).
     if title is not None and not title.isprintable():
         raise SetupError(f"invalid title {title!r}: it must have no control character")
     return title
@@ -1048,7 +1048,7 @@ def main():
         if a.noun == "mode":
             print("github" if isinstance(f, GitHub) else "local")
         elif a.noun == "issue":
-            {"create": lambda: f.issue_create(a.title, body(a), check_labels(a.label)),
+            {"create": lambda: f.issue_create(check_title(a.title), body(a), check_labels(a.label)),
              "list": lambda: f.issue_list(a.label),
              "view": lambda: f.issue_view(a.n),
              "comment": lambda: f.issue_comment(a.n, body(a)),
