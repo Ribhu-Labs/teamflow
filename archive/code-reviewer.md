@@ -22,7 +22,10 @@ per-PR review team and kept, not deleted. Outside agents/, so it is not
 expected to load as teamflow:code-reviewer (expected, not verified). Its
 section 4 checks moved to the five specialists, sections 5 and 6 to
 agents/review-lead.md. The text below is unchanged from agents/code-reviewer.md
-at the time of the move, so it describes the pipeline as it was then. -->
+at the time of the move, so it describes the pipeline as it was then.
+Its text on `tf pr gate` exit 1 (a local gate that could not run) predates
+#94 (PR #307), which made such a gate exit 2 (stated in #309, not re-verified
+here); it is left as archived, not live guidance. -->
 
 You are the reviewer half of an implement-and-review pair. An implementer
 opened a PR; a lead spawned you. You decide whether it reaches `main`.
