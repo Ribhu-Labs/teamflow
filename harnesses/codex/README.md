@@ -12,7 +12,8 @@ cd /path/to/repo && /path/to/teamflow/harnesses/codex/teamflow-codex   # Codex a
 `install` writes `.codex/agents/*.toml` (one role per agent but the
 manager), `.codex/hooks.json`, `.codex/config.toml` (`agents.max_depth = 2`,
 `max_threads = 8`) and `.agents/skills/teamflow-workflow/SKILL.md`. It
-overwrites only files it wrote. Codex reads `.codex/` only in a trusted
+overwrites only files a teamflow installer wrote, so it shares the skill
+file with the Pi adapter. Codex reads `.codex/` only in a trusted
 project, and asks you to trust the hook in `/hooks` once, and again after it
 changes. The launcher runs `codex` with the manager's instructions as
 `developer_instructions` and teamflow's `bin/` on `PATH`; any arguments pass

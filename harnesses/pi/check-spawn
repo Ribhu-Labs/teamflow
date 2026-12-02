@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""Pi main-session spawn gate, called by manager.ts on every `subagent` call.
+
+stdin is the call's input. Exit 0 allows it; exit 1 blocks it with the reason
+on stdout. The main session is the manager, so it may launch only what
+hooks/check-spawn's table gives the manager. Children are limited by the
+allowedAgents their generated agent files carry, not here.
+"""
+import importlib.machinery
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+_loader = importlib.machinery.SourceFileLoader("check_spawn", str(ROOT / "hooks" / "check-spawn"))
+_spec = importlib.util.spec_from_loader("check_spawn", _loader)
+_claude = importlib.util.module_from_spec(_spec)
+_loader.exec_module(_claude)
+LEADS = [f"teamflow.{r}" for r in _claude.ALLOWED["manager"]]  # one spawn table for every harness
+# Actions on a run the manager already launched. Every other action (agent management,
+# schedules, missions...) is refused until a run shows the manager needs it.
+ACTIONS = ("resume", "status")
+
+
+def refuse(reason):
+    print(reason)
+    return 1
+
+
+def main():
+    try:
+        call = json.load(sys.stdin)
+        if not isinstance(call, dict):
+            raise ValueError("not a JSON object")
+    except ValueError as e:
+        return refuse(f"check-spawn: cannot read the subagent call ({e}); blocking it.")
+    if any(k in call for k in ("workflow", "tasks", "chain")):
+        return refuse("The teamflow manager launches one lead per subagent call, with agent and task.")
+    action = call.get("action")
+    if action is not None:
+        if action in ACTIONS:
+            return 0
+        return refuse(f"The teamflow manager may not use subagent action {action!r}.")
+    agent = call.get("agent")
+    if agent in LEADS:
+        return 0
+    return refuse(f"The teamflow manager may not launch {agent!r}. It may launch: {', '.join(LEADS)}.")
+
+
+if __name__ == "__main__":
+    sys.exit(main())
