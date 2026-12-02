@@ -235,6 +235,14 @@ class LocalFlow(unittest.TestCase):
         self.assertIn("New body", view)  # the body did not change
         self.assertEqual(self.ok("pr", "edit", "2", "--title", "t", "--body", "b").strip(), "#2: edited body, title")
 
+    def test_pr_title_refuses_control_characters(self):
+        self.open_local_pr()
+        for bad in ("a\nb", "a\tb", "a\x1bb", "a\x85b"):  # newline and tab would fake a tf pr list line
+            self.assertIn("invalid title", self.refused("pr", "edit", "2", "--title", bad, code=2))
+            self.assertIn("invalid title", self.refused("pr", "create", "--title", bad, "--body", "b", cwd=self.impl, code=2))
+        self.assertEqual(len(self.ok("pr", "list").splitlines()), 1)  # one PR, one line
+        self.assertIn("#2 feat: v2\n", self.ok("pr", "view", "2"))  # nothing changed
+
     def test_pr_edit_keeps_everything_else_in_the_record(self):
         head = self.open_local_pr()
         self.ok("pr", "review", "2", "--verdict", "REQUEST_CHANGES", "--sha", head, "--body", "no", cwd=self.rev)
