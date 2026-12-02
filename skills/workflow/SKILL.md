@@ -277,7 +277,7 @@ worktrees.
 |---|---|---|
 | Issues and PRs | Records in the git common dir, shared by all worktrees, never committed | GitHub Issues and PRs |
 | One review per PR round | `tf pr claim`: a lock | `tf pr claim`: a pending `teamflow/code-review` status on the head |
-| Gate at review | review-lead runs `scripts/gate.sh` (`tf pr gate`) | CI's required checks on the head (`tf pr gate`); no second local run |
+| Gate at review | review-lead runs `scripts/gate.sh` (`tf pr gate`) | CI's required checks on the head, and the `gate` check whichever checks are required (`tf pr gate`); no second local run |
 | Verdict | Recorded against the reviewed head SHA | A PR comment plus a `teamflow/code-review` status on that SHA |
 | Merge | `tf pr merge` merges into the base branch; nothing is pushed | With a ruleset requiring both `gate` and `teamflow/code-review`, `tf pr review --verdict APPROVE` enables auto-merge, pinned to the reviewed head, and GitHub merges once required checks pass (at once if the PR is already clean); `tf pr merge` is only the fallback. Without one (no ruleset, one lacking either context, or one `tf` cannot read), `tf pr review` arms nothing, and `tf pr merge` checks the CI `gate` check and the verdict itself, then merges, waiting for pending CI like `tf pr gate`. Every GitHub `tf pr merge` can block up to `TF_GATE_WAIT`, so it needs the long Bash timeout |
 | Stacked PR after its dependency merges | `tf` retargets it to the base branch | GitHub retargets it, because adoption deletes merged branches (`delete_branch_on_merge`); without that it stays on the old base |
@@ -289,15 +289,34 @@ or to raw `git`/`gh` to get around it: report it.
 `tf pr checkout` fetches the PR's branch from the configured remote, so PRs
 from forks cannot be reviewed.
 
+Three read-only commands keep these reads inside `tf` (never `gh`), in both
+modes:
+- `tf pr checks <N>`: each check of the PR and, for a failed one, its link and the
+  last 80 lines of its failed-step log (GitHub: `gh run view --log-failed`);
+  locally it runs `scripts/gate.sh` again in the PR's head worktree and prints
+  the tail of its output. Use it to name the failing step of a red `tf pr gate`
+  (exit 1). It never waits for pending CI, and it exits 0 for a red gate: judge
+  with `tf pr gate`. A missing `gate` check is printed as `gate: missing`.
+- `tf pr comments <N>`: the PR's conversation, comments and reviews with time,
+  author and body, whether the PR is open, closed or merged. A local PR's
+  conversation is its recorded reviews; the record keeps no author.
+- `tf pr list --state open|closed|merged|all` (default `open`): with a state
+  other than `open` each line ends with the PR's state. Local PRs are only open
+  or merged.
+
 Exit codes: 0 ok, 1 error, 2 setup or usage problem, 3 refused because of PR
-state (claimed, moved head, no approval, or after the wait of `tf pr gate` or
-`tf pr merge`, CI still running or unreadable), 4 the verdict of `tf pr review
+state (claimed, moved head, no approval, a read of the PR's head or review
+status that failed or was not JSON on GitHub, or after the wait of `tf pr gate`
+or `tf pr merge`, CI still running or unreadable), 4 the verdict of `tf pr review
 --verdict APPROVE` is recorded but auto-merge was not armed (its status
 stays set; Review and merge, *Merge*, says what to do). Exit 3 is a STOP, not a
-retry signal. `tf pr gate` exits 1 for a red gate in both modes (locally, any
-nonzero result of `scripts/gate.sh`, so also a gate that could not run: read
-its output). On GitHub it reports a red check as soon as every check has
-finished, but a missing `gate` check (exit 2), unreadable CI and pending
+retry signal. `tf pr gate` exits 1 for a red gate in both modes (locally, a
+nonzero result of `scripts/gate.sh` other than the next case). Locally a gate
+that could not run is exit 2 with a `the gate could not run` line: a missing or
+non-executable `scripts/gate.sh`, an exit of 126 or 127, a signal, or an
+interpreter that does not exist. A `scripts/gate.sh` that runs to the end and
+exits 1 is red, whatever failed inside it. On GitHub it reports a red check as
+soon as every check has finished, but a missing `gate` check (exit 2), unreadable CI and pending
 checks (exit 3) only after the full `TF_GATE_WAIT`. `tf pr merge` on GitHub
 uses the same codes: without a ruleset requiring both contexts, exit 1 is a
 red `gate` check or a failed merge, exit 2 a missing `gate` check or a bad
@@ -457,6 +476,17 @@ unedited template, and pushes the branch first on GitHub. The body carries
 `Closes #<n>` for each resolved Issue. It is a hint for the reviewer, never
 evidence.
 
+To change an open PR's body or title afterwards (a fix round that changes the
+gate table or the `Closes` lines), never `gh pr edit`:
+```bash
+tf pr edit <N> --title '<new title>' --body-file - <<'EOF'
+<the new body>
+EOF
+```
+It needs at least one of `--title`, `--body`, `--body-file`, and refuses (exit 3)
+a PR that is not open, one claimed for review, and one with an `APPROVE` for its
+current head, because the body's `Closes` lines decide what the merge closes.
+
 ## Review and merge
 Every PR is reviewed by the review team before it merges, in rounds. The
 rules below are the one statement; the agent prompts point here.
@@ -481,8 +511,9 @@ rules below are the one statement; the agent prompts point here.
   `tf pr gate` refuses a worktree not at the head), then `tf pr gate <N>`,
   after the claim and before the specialists, with the long Bash timeout (exit codes: Issues and PRs,
   `tf`). Exit 1 (red) is a `blocker`; the round continues, to give the
-  implementer the whole picture. A gate that could not run, or exit 2 or 3,
-  is a STOP: the gate is not verified and no verdict is recorded.
+  implementer the whole picture. Exit 2 or 3 (locally, exit 2 includes a gate
+  that could not run) is a STOP: the gate is not verified and no verdict is
+  recorded.
 - **Specialists.** Five fresh specialists every round, in parallel, each
   prompted with only the PR number, branch, Issue and the head SHA
   review-lead pinned from `tf pr view <N>` (#258 D7, D11; the SHA is a pin,

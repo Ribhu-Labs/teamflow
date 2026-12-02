@@ -78,4 +78,7 @@ scope.
    findings. Fix every `blocker` and `major` on the same branch (check each
    suggested fix before adopting it), re-run the gate, and report again.
    When `tf mode` is github, `git push` the fix first; locally the branch is
-   already visible to the reviewer.
+   already visible to the reviewer. If the fix changes what the PR body
+   states (the gate table, the `Closes` lines), replace the body with
+   `tf pr edit <N> --body-file -` and a quoted heredoc, never `gh pr edit`
+   (workflow rules, "Opening a PR").

@@ -3,6 +3,8 @@
     python3 -m unittest discover -s tests
 """
 
+import importlib.machinery
+import importlib.util
 import json
 import os
 import shutil
@@ -150,14 +152,23 @@ class LocalFlow(unittest.TestCase):
         self.ok("pr", "gate", "2", cwd=self.rev)
         self.assertIn("+v2", self.ok("pr", "diff", "2", "app.txt", cwd=self.rev))
         self.assertEqual(self.ok("pr", "diff", "2", "nothing.txt", cwd=self.rev).strip(), "")
-        self.assertEqual(self.tf("pr", "gate", "2", cwd=self.rev, env={"GATE_EXIT": "1"}).returncode, 1)
-        # a gate.sh killed by a signal (subprocess reports a negative code) is red too, not a crash
-        (self.rev / "scripts" / "gate.sh").write_text("#!/bin/sh\nkill -KILL $$\n")
-        result = self.tf("pr", "gate", "2", cwd=self.rev)
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        git("checkout", "--quiet", "--", "scripts/gate.sh", cwd=self.rev)
-        # a gate.sh exit of 2, 3 or 127 must not read as a setup problem or a STOP: any red is exit 1
-        for gate_exit in ("2", "3", "127"):
+        # #94: a gate that could not run is exit 2 with one named line, never exit 1 (red): a signal, 126, 127,
+        # a missing or non-executable script, an interpreter that does not exist
+        def could_not_run(script, **kw):
+            (self.rev / "scripts" / "gate.sh").write_text(script)
+            result = self.tf("pr", "gate", "2", cwd=self.rev, **kw)
+            git("checkout", "--quiet", "--", "scripts/gate.sh", cwd=self.rev)
+            self.assertEqual(result.returncode, 2, script + result.stdout + result.stderr)
+            self.assertIn("the gate could not run", result.stderr)
+        could_not_run("#!/bin/sh\nkill -KILL $$\n")
+        could_not_run("#!/bin/sh\nexit 126\n")
+        could_not_run("#!/bin/sh\nexit 127\n")
+        could_not_run("#!/nonexistent/interpreter\n")
+        (self.rev / "scripts" / "gate.sh").chmod(0o644)
+        self.assertIn("the gate could not run", self.refused("pr", "gate", "2", cwd=self.rev, code=2))
+        (self.rev / "scripts" / "gate.sh").chmod(0o755)
+        # a gate.sh exit of 1, 2 or 3 is red (exit 1): its own code must not read as a setup problem or a STOP
+        for gate_exit in ("1", "2", "3"):
             self.assertEqual(self.tf("pr", "gate", "2", cwd=self.rev, env={"GATE_EXIT": gate_exit}).returncode, 1, gate_exit)
 
         first = git("rev-parse", "HEAD", cwd=self.rev)
@@ -199,6 +210,99 @@ class LocalFlow(unittest.TestCase):
         self.assertIn("files: app.txt, late.txt", merged)
         self.refused("pr", "merge", "2", cwd=self.rev)  # already merged
         self.ok("pr", "release", "2")
+
+    def open_local_pr(self):
+        self.ok("issue", "create", "--title", "Ship v2", "--body-file", str(self.body))
+        git("worktree", "add", "-q", "-b", "feat/1-v2", str(self.impl), cwd=self.main)
+        (self.impl / "app.txt").write_text("v2\n")
+        git("commit", "-qam", "feat: v2", cwd=self.impl)
+        self.ok("pr", "create", "--title", "feat: v2", "--body-file", str(self.body), cwd=self.impl)  # #2
+        git("worktree", "add", "-q", "--detach", str(self.rev), cwd=self.main)
+        self.ok("pr", "checkout", "2", cwd=self.rev)
+        return git("rev-parse", "HEAD", cwd=self.rev)
+
+    def test_pr_edit_replaces_the_body_and_or_the_title(self):
+        self.open_local_pr()
+        edited = subprocess.run([TF, "pr", "edit", "2", "--body-file", "-"], input="New body, it's `literal` $HOME.\n",
+                                cwd=self.impl, text=True, capture_output=True, env={**os.environ, **GIT_ENV})
+        self.assertEqual((edited.returncode, edited.stdout.strip()), (0, "#2: edited body"), edited.stderr)
+        view = self.ok("pr", "view", "2")
+        self.assertIn("New body, it's `literal` $HOME.", view)
+        self.assertIn("#2 feat: v2\n", view)  # the title did not change
+        self.assertEqual(self.ok("pr", "edit", "2", "--title", "feat: v2 fixed").strip(), "#2: edited title")
+        view = self.ok("pr", "view", "2")
+        self.assertIn("#2 feat: v2 fixed\n", view)
+        self.assertIn("New body", view)  # the body did not change
+        self.assertEqual(self.ok("pr", "edit", "2", "--title", "t", "--body", "b").strip(), "#2: edited body, title")
+
+    def test_pr_edit_keeps_everything_else_in_the_record(self):
+        head = self.open_local_pr()
+        self.ok("pr", "review", "2", "--verdict", "REQUEST_CHANGES", "--sha", head, "--body", "no", cwd=self.rev)
+        before = json.loads((self.main / ".git" / "teamflow" / "items" / "2.json").read_text())
+        self.ok("pr", "edit", "2", "--body", "Closes #1, fixed")
+        after = json.loads((self.main / ".git" / "teamflow" / "items" / "2.json").read_text())
+        self.assertEqual({k: v for k, v in after.items() if k != "body"}, {k: v for k, v in before.items() if k != "body"})
+        self.assertEqual(after["body"], "Closes #1, fixed")
+
+    def test_pr_edit_refusals(self):
+        head = self.open_local_pr()
+        self.assertIn("needs", self.refused("pr", "edit", "2", code=2))  # no flag: usage
+        self.refused("pr", "edit", "2", "--body", "a", "--body-file", str(self.body), code=2)
+        self.refused("pr", "edit", "1", "--body", "x")  # an Issue
+        self.refused("pr", "edit", "99", "--body", "x")  # missing
+        template = self.main / ".github" / "pull_request_template.md"
+        self.assertIn("unmodified", self.refused("pr", "edit", "2", "--body-file", str(template)))
+        self.assertIn("Adds v2.", self.ok("pr", "view", "2"))  # still the original body
+        # Q1: no edit while a review is in progress, nor while an APPROVE stands for the current head
+        self.ok("pr", "claim", "2")
+        self.assertIn("review is in progress", self.refused("pr", "edit", "2", "--body", "x"))
+        self.ok("pr", "release", "2")
+        self.ok("pr", "review", "2", "--verdict", "APPROVE", "--sha", head, "--body", "ok", cwd=self.rev)
+        self.assertIn("APPROVE", self.refused("pr", "edit", "2", "--body", "x"))
+        self.assertIn("Adds v2.", self.ok("pr", "view", "2"))
+        (self.impl / "late.txt").write_text("late\n")  # a new head: the approval is stale, an edit is allowed again
+        git("add", "late.txt", cwd=self.impl)
+        git("commit", "-qm", "feat: late", cwd=self.impl)
+        self.ok("pr", "edit", "2", "--body", "after the push")
+        self.ok("pr", "checkout", "2", cwd=self.rev)
+        sha = git("rev-parse", "HEAD", cwd=self.rev)
+        self.ok("pr", "review", "2", "--verdict", "REQUEST_CHANGES", "--sha", sha, "--body", "no", cwd=self.rev)
+        self.ok("pr", "edit", "2", "--body", "after a rejection")  # a rejection does not block an edit
+        self.ok("pr", "review", "2", "--verdict", "APPROVE", "--sha", sha, "--body", "ok", cwd=self.rev)
+        self.ok("pr", "merge", "2", cwd=self.rev)
+        self.assertIn("is merged", self.refused("pr", "edit", "2", "--body", "too late"))
+        self.assertIn("after a rejection", self.ok("pr", "view", "2"))
+
+    def test_pr_list_states_and_pr_comments_read_closed_and_merged_prs(self):
+        head = self.open_local_pr()  # PR #2
+        self.assertEqual(self.ok("pr", "list", "--state", "merged"), "")
+        self.assertEqual(self.ok("pr", "comments", "2"), "")  # no conversation yet
+        self.ok("pr", "review", "2", "--verdict", "APPROVE", "--sha", head, "--body", "Looks right.", cwd=self.rev)
+        comments = self.ok("pr", "comments", "2")
+        for text in ("(review: APPROVE at " + head[:12] + ")", "Looks right."):
+            self.assertIn(text, comments)
+        self.ok("pr", "merge", "2", cwd=self.rev)
+        self.assertEqual(self.ok("pr", "list").strip(), "")  # default: open only
+        self.assertIn("#2\tfeat: v2\tfeat/1-v2 -> main\tmerged", self.ok("pr", "list", "--state", "merged"))
+        self.assertEqual(self.ok("pr", "list", "--state", "all"), self.ok("pr", "list", "--state", "merged"))
+        self.assertEqual(self.ok("pr", "list", "--state", "closed"), "")  # local PRs are open or merged
+        self.assertIn("Looks right.", self.ok("pr", "comments", "2"))  # a merged PR's conversation
+        self.refused("pr", "comments", "1")  # an Issue
+        self.refused("pr", "list", "--state", "bogus", code=2)
+
+    def test_pr_checks_shows_the_tail_of_a_red_gate_and_changes_nothing(self):
+        self.open_local_pr()
+        (self.rev / "scripts" / "gate.sh").write_text("#!/bin/sh\nseq 1 200\necho 'step lint failed' >&2\nexit 1\n")
+        out = self.ok("pr", "checks", "2", cwd=self.rev)
+        self.assertIn("step lint failed", out)
+        self.assertIn("gate: fail (exit 1)", out)
+        self.assertIn("\n200\n", out)
+        self.assertNotIn("\n100\n", out)  # only the tail
+        (self.rev / "scripts" / "gate.sh").write_text("#!/bin/sh\nexit 0\n")
+        self.assertIn("gate: pass", self.ok("pr", "checks", "2", cwd=self.rev))
+        (self.rev / "scripts" / "gate.sh").write_text("#!/bin/sh\nexit 127\n")
+        self.assertIn("the gate could not run", self.refused("pr", "checks", "2", cwd=self.rev, code=2))
+        self.refused("pr", "checks", "2")  # not at the PR head: the main worktree
 
     def test_stacked_pr_must_target_base(self):
         git("worktree", "add", "-q", "-b", "feat/1-a", str(self.impl), cwd=self.main)
@@ -537,6 +641,97 @@ class GitHubFlow(unittest.TestCase):
         self.assertEqual(merge["subject"], "Merge feat/1-v2: feat: v2")
         self.assertEqual(self.gh_state()["prs"]["2"]["state"], "MERGED")
 
+    def test_pr_edit_replaces_the_body_and_title_through_gh(self):
+        self.open_pr()
+        self.assertEqual(self.ok("pr", "edit", "2", "--body", "Closes #1, edited", "--title", "feat: v2b").strip(),
+                         "#2: edited body, title")
+        pr = self.gh_state()["prs"]["2"]
+        self.assertEqual((pr["body"], pr["title"]), ("Closes #1, edited", "feat: v2b"))
+        self.ok("pr", "edit", "2", "--title", "feat: v2c")
+        pr = self.gh_state()["prs"]["2"]
+        self.assertEqual((pr["body"], pr["title"]), ("Closes #1, edited", "feat: v2c"))  # the body was left alone
+        self.assertIn("Closes #1, edited", self.ok("pr", "view", "2"))
+        self.assertIn("needs", self.code(2, "pr", "edit", "2"))
+
+    def test_pr_edit_refuses_a_claimed_approved_or_merged_pr_and_a_bad_number(self):
+        head = self.open_pr()
+        before = self.gh_state()["prs"]["2"]
+        self.ok("pr", "claim", "2")
+        self.assertIn("review is in progress", self.code(3, "pr", "edit", "2", "--body", "x"))
+        self.ok("pr", "review", "2", "--verdict", "REQUEST_CHANGES", "--sha", head, "--body", "no", cwd=self.rev)
+        self.ok("pr", "edit", "2", "--title", "after a rejection")  # a rejection does not block an edit
+        self.set_checks(head, "pass")
+        self.ok("pr", "review", "2", "--verdict", "APPROVE", "--sha", head, "--body", "ok", cwd=self.rev)
+        self.assertIn("APPROVE", self.code(3, "pr", "edit", "2", "--body", "x"))
+        self.assertEqual(self.gh_state()["prs"]["2"]["body"], before["body"])
+        state = self.gh_state()
+        state["prs"]["2"]["state"] = "MERGED"
+        self.state.write_text(json.dumps(state))
+        self.assertIn("is merged", self.code(3, "pr", "edit", "2", "--body", "x"))
+        # an Issue number and a missing number: gh's own failed read, and nothing is edited (R5, Q2)
+        for n in ("1", "99"):
+            self.assertNotEqual(self.tf("pr", "edit", n, "--body", "x").returncode, 0)
+        self.assertEqual(self.gh_state()["prs"]["2"]["body"], before["body"])
+        self.assertEqual(self.gh_state()["issues"]["1"]["body"], "Make it v2.")
+
+    def test_pr_edit_refuses_the_unedited_template(self):
+        self.open_pr()
+        template = self.rev / ".github" / "pull_request_template.md"
+        template.parent.mkdir(parents=True, exist_ok=True)
+        template.write_text("## Issue\n")
+        result = self.tf("pr", "edit", "2", "--body-file", str(template), cwd=self.rev)
+        self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+        self.assertEqual(self.gh_state()["prs"]["2"]["body"], "Closes #1")
+
+    def test_pr_checks_names_the_failing_check_and_prints_its_failed_step_log(self):
+        # #305 A1, against the fake gh only: no real run was made
+        head = self.open_pr()
+        link = "https://github.com/me/repo/actions/runs/777/job/888"
+        state = self.gh_state()
+        state["checks"][head] = [{"name": "gate", "bucket": "fail", "link": link}, {"name": "lint", "bucket": "pass", "link": "x"}]
+        state["run_logs"] = {"777": "\n".join(f"line {i}" for i in range(1, 201)) + "\ntest_x FAILED"}
+        self.state.write_text(json.dumps(state))
+        before = {k: v for k, v in self.gh_state().items() if k != "reads"}  # the fake counts the reads it answers
+        out = self.ok("pr", "checks", "2", cwd=self.rev)
+        for text in ("gate: fail", "lint: pass", f"link: {link}", "test_x FAILED", "line 200"):
+            self.assertIn(text, out)
+        self.assertNotIn("line 100\n", out)  # the tail of the log, not all of it
+        self.assertEqual({k: v for k, v in self.gh_state().items() if k != "reads"}, before)  # nothing was written
+        gate = self.tf("pr", "gate", "2", cwd=self.rev)  # tf pr gate itself still prints only the checks
+        self.assertEqual(gate.returncode, 1, gate.stdout + gate.stderr)
+        self.assertNotIn("test_x FAILED", gate.stdout)
+        state = self.gh_state()
+        state["run_log_error"] = True
+        self.state.write_text(json.dumps(state))
+        out = self.ok("pr", "checks", "2", cwd=self.rev)  # a failed log read does not hide the checks
+        self.assertIn("gate: fail", out)
+        self.assertIn("failed-step log unreadable", out)
+
+    def test_pr_checks_reports_a_missing_gate_and_an_unreadable_ci(self):
+        head = self.open_pr()
+        self.assertIn("gate: missing", self.ok("pr", "checks", "2", cwd=self.rev))
+        self.set_check_seq(head, ["error"])
+        self.assertIn("could not read CI", self.code(3, "pr", "checks", "2", cwd=self.rev))
+
+    def test_pr_list_states_and_pr_comments_read_closed_and_merged_prs(self):
+        self.open_pr()  # PR #2
+        state = self.gh_state()
+        state["prs"]["3"] = {"title": "chore: x", "body": "b", "head": "chore/3-x", "base": "main", "state": "CLOSED",
+                             "oid": "1" * 40, "comments": [{"author": {"login": "dependabot"}, "createdAt": "2026-01-01T00:00:00Z",
+                                                            "body": "Superseded by #4."}]}
+        state["prs"]["4"] = {"title": "chore: y", "body": "b", "head": "chore/4-y", "base": "main", "state": "MERGED", "oid": "2" * 40}
+        self.state.write_text(json.dumps(state))
+        self.assertEqual([l.split("\t")[0] for l in self.ok("pr", "list").splitlines()], ["#2"])
+        self.assertEqual([l.split("\t")[0] for l in self.ok("pr", "list", "--state", "closed").splitlines()], ["#3"])
+        self.assertIn("#4\tchore: y\tchore/4-y -> main\tmerged", self.ok("pr", "list", "--state", "merged"))
+        self.assertEqual([l.split("\t")[0] for l in self.ok("pr", "list", "--state", "all").splitlines()], ["#2", "#3", "#4"])
+        self.code(2, "pr", "list", "--state", "bogus")
+        out = self.ok("pr", "comments", "3")  # a closed PR's conversation: why it closed
+        self.assertIn("--- 2026-01-01T00:00:00Z dependabot (comment)\nSuperseded by #4.", out)
+        self.ok("pr", "review", "2", "--verdict", "REQUEST_CHANGES", "--sha", git("rev-parse", "HEAD", cwd=self.rev),
+                "--body", "Fix the thing.", cwd=self.rev)
+        self.assertIn("fake (review: COMMENTED)\nFix the thing.", self.ok("pr", "comments", "2"))
+
     def test_gate_waits_for_pending_checks(self):
         head = self.open_pr()
         wait = {"TF_GATE_WAIT": "30", "TF_GATE_POLL": "0.01"}
@@ -767,6 +962,55 @@ class GitHubFlow(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("lint: fail", result.stdout)
 
+    def set_fault(self, key, mode, after=0):
+        state = self.gh_state()
+        state["read_fault"], state["read_calls"] = {key: {"after": after, "mode": mode}}, {}
+        self.state.write_text(json.dumps(state))
+
+    def test_a_failed_or_garbled_read_of_pr_state_is_exit_3_never_a_traceback(self):
+        # #63: head and the review status are read by one function each; a bad read is a STOP, not "the merge failed"
+        head = self.open_pr()
+        self.set_checks(head, "pass")
+        self.ok("pr", "review", "2", "--verdict", "APPROVE", "--sha", head, "--body", "ok", cwd=self.rev)
+        for key, after in (("view", 0), ("status", 0), ("view", 1), ("status", 1)):  # 1: the read after the wait
+            for mode in ("error", "garbage"):
+                with self.subTest(key=key, after=after, mode=mode):
+                    self.set_fault(key, mode, after)
+                    result = self.tf("pr", "merge", "2", cwd=self.rev)
+                    self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+                    self.assertIn("could not read", result.stderr)
+                    self.assertNotIn("Traceback", result.stderr)
+                    self.assertEqual(self.gh_state()["merges"], [])
+        self.set_fault("view", "garbage")
+        self.assertEqual(self.tf("pr", "view", "2").returncode, 3)  # every PR-state read, not only merge's
+
+    def gate_with_only_build_required(self, checks, **env):
+        head = self.rev.exists() and git("rev-parse", "HEAD", cwd=self.rev) or self.open_pr()
+        state = self.gh_state()
+        state["checks"][head] = checks
+        state.update(required=True, required_names=["build"])
+        self.state.write_text(json.dumps(state))
+        return self.tf("pr", "gate", "2", cwd=self.rev, env={"TF_GATE_WAIT": "0.1", "TF_GATE_POLL": "0.01", **env})
+
+    def test_gate_judges_the_gate_check_whichever_checks_are_required(self):
+        # #238 R1: `build` is the only required check, green; a red `gate` must still fail the gate
+        result = self.gate_with_only_build_required([{"name": "build", "bucket": "pass"}, {"name": "gate", "bucket": "fail"}])
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("gate: fail", result.stdout)
+        # R2: a pending `gate` is waited for under the same rules, then exit 3
+        result = self.gate_with_only_build_required([{"name": "build", "bucket": "pass"}, {"name": "gate", "bucket": "pending"}])
+        self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+        self.assertIn("still running: gate", result.stderr)
+        # both green passes
+        result = self.gate_with_only_build_required([{"name": "build", "bucket": "pass"}, {"name": "gate", "bucket": "pass"}])
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_gate_with_required_checks_but_no_gate_check_is_exit_2(self):
+        # #238 Q2: required checks alone no longer stand in for the missing `gate` check
+        result = self.gate_with_only_build_required([{"name": "build", "bucket": "pass"}])
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("no `gate` check", result.stderr)
+
     def test_enforced_repository_uses_auto_merge(self):
         head = self.open_pr()
         self.set_checks(head, "pass", required=True)
@@ -931,10 +1175,22 @@ class GitHubFlow(unittest.TestCase):
         self.assertIn("not authenticated", result.stderr)
 
 
+class Docstrings(unittest.TestCase):
+    def test_checks_docstring_says_what_about_gh_is_unverified_and_its_version(self):
+        # #48: what `checks()` assumes about `gh pr checks` was read, never run; the docstring must say so
+        loader = importlib.machinery.SourceFileLoader("tf_module", TF)
+        module = importlib.util.module_from_spec(importlib.util.spec_from_loader("tf_module", loader))
+        loader.exec_module(module)
+        doc = " ".join(module.GitHub.checks.__doc__.split()).lower()
+        for text in ("not verified", "2.102.0", "json at exit 8", "no [required] checks reported"):
+            with self.subTest(text=text):
+                self.assertIn(text, doc)
+
+
 class Usage(unittest.TestCase):
     def test_every_command_that_takes_a_body_file_says_it_may_be_stdin(self):
         out = sh(TF, "--help", cwd=tempfile.gettempdir()).stdout
-        for command in ("issue create", "issue comment", "pr create", "pr review"):
+        for command in ("issue create", "issue comment", "pr create", "pr edit", "pr review"):
             with self.subTest(command=command):
                 line = next(l for l in out.splitlines() if l.strip().startswith(f"tf {command} "))
                 self.assertIn("--body-file", line)

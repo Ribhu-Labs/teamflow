@@ -22,7 +22,9 @@ a reviewer rejecting it meanwhile would. "change_on_pending" does the same with 
 (`base`, `state`, `oid` for a new head SHA) that it sets on the PR, as a push, a retarget or a close would. A `pr checks`
 answer that holds a pending check exits 8, which `gh pr checks --help` documents as
 "8: Checks pending". The help does not say what `--json` prints or exits with, so that
-the JSON is still printed alongside exit 8 is unverified; it is what this fake does.
+the JSON is still printed alongside exit 8 is unverified; it is what this fake does. Likewise unverified: the
+stderr text "no required checks reported on the '<branch>' branch" that `pr checks --required` prints below, and its
+exit code (1 here); only the strings in gh 2.102.0's binary were read. bin/tf's `GitHub.checks` docstring lists the same.
 A PR's "auto_merge" key (set by `pr merge --auto`) makes `autoMergeRequest` an object, else null;
 that real gh prints null for an unarmed PR was not checked, and tf treats null and a missing key alike.
 "auto_merges_when_clean" makes `pr merge --auto` on a PR whose merge state is CLEAN (the default here) merge it at once,
@@ -30,6 +32,11 @@ as gh's source does (read, not run). "merge_error" makes any `pr merge` fail wit
 The rules API (`repos/<slug>/rules/branches/<base>`, read-only) answers with a `required_status_checks` rule naming
 the contexts of "rule_contexts", else `gate` and `teamflow/code-review` when "required" is set, else no rules;
 "rules_error" makes it fail with an HTTP 500. The answer's shape follows one real call on this repository.
+"run_logs" maps a run id to the text `run view <id> --log-failed` prints ("run_log_error" makes it fail with an HTTP 502).
+A PR's "comments" key is its list of comments, as gh prints them (`author.login`, `createdAt`, `body`); `pr view --json reviews`
+answers the reviews made by `pr review`. `pr list --state open|closed|merged|all` filters by the PR's "state".
+"read_fault" maps "view" (`pr view`) or "status" (the commit status read) to {"after": n, "mode": "error" | "garbage"}:
+that read succeeds n times, then fails with an HTTP 502 (error) or prints non-JSON and exits 0 (garbage).
 """
 
 import json
@@ -65,6 +72,23 @@ def git(*args):
     return subprocess.run(["git", "--git-dir", BARE, *args], text=True, capture_output=True).stdout.strip()
 
 
+def fault(state, key):
+    """Fail this read as the state's "read_fault" says; the counts are kept in "read_calls"."""
+    spec = state.get("read_fault", {}).get(key)
+    if not spec:
+        return
+    calls = state.setdefault("read_calls", {})
+    calls[key] = calls.get(key, 0) + 1
+    save(state)
+    if calls[key] <= spec.get("after", 0):
+        return
+    if spec["mode"] == "garbage":
+        print("<html>boom</html>")
+        sys.exit(0)
+    print("gh: HTTP 502", file=sys.stderr)
+    sys.exit(1)
+
+
 def pr_json(state, n):
     p = state["prs"][n]
     head = p.get("oid") or git("rev-parse", f"refs/heads/{p['head']}")
@@ -72,6 +96,9 @@ def pr_json(state, n):
     return {"title": p["title"], "body": p["body"], "state": p["state"], "headRefName": p["head"],
             "baseRefName": p["base"], "headRefOid": head, "files": [{"path": f} for f in files],
             "mergeStateStatus": p.get("merge_state", "CLEAN"),
+            "comments": p.get("comments", []),
+            "reviews": [{"author": {"login": "fake"}, "submittedAt": "2026-01-02T00:00:00Z", "state": "COMMENTED", "body": r["body"]}
+                        for r in state["reviews"] if r["pr"] == n],
             "autoMergeRequest": {"enabledBy": {"login": "fake"}, "mergeMethod": "SQUASH"} if p.get("auto_merge") else None}
 
 
@@ -138,9 +165,12 @@ def main():
             save(state)
             print(f"https://github.com/me/repo/pull/{n}")
         elif verb == "list":
-            print(json.dumps([{"number": int(n), "title": p["title"], "headRefName": p["head"], "baseRefName": p["base"]}
-                              for n, p in state["prs"].items() if p["state"] == "OPEN"]))
+            shown = {"open": ["OPEN"], "closed": ["CLOSED"], "merged": ["MERGED"],
+                     "all": ["OPEN", "CLOSED", "MERGED"]}[opt(rest, "--state") or "open"]
+            print(json.dumps([{"number": int(n), "title": p["title"], "headRefName": p["head"], "baseRefName": p["base"],
+                               "state": p["state"]} for n, p in state["prs"].items() if p["state"] in shown]))
         elif verb == "view":
+            fault(state, "view")
             wanted = (opt(rest, "--json") or "").split(",")
             print(json.dumps({k: v for k, v in pr_json(state, rest[0]).items() if k in wanted}))
         elif verb == "checks":
@@ -183,6 +213,12 @@ def main():
             want = (opt(rest, "--json") or "").split(",")  # like gh, answer only the fields asked for
             print(json.dumps([{k: v for k, v in c.items() if k in want} for c in checks]))
             sys.exit(8 if pending else 0)
+        elif verb == "edit":  # `pr edit N --title T --body B`: replaces what is given
+            pr = state["prs"][rest[0]]
+            for field, flag in (("title", "--title"), ("body", "--body")):
+                if opt(rest, flag) is not None:
+                    pr[field] = opt(rest, flag)
+            save(state)
         elif verb == "review":
             state["reviews"].append({"pr": rest[0], "body": opt(rest, "--body")})
             save(state)
@@ -203,6 +239,13 @@ def main():
             else:
                 state["prs"][rest[0]]["state"] = "MERGED"
             save(state)
+        return
+
+    if noun == "run" and verb == "view":
+        if state.get("run_log_error"):
+            print("gh: HTTP 502", file=sys.stderr)
+            sys.exit(1)
+        print(state.get("run_logs", {}).get(rest[0], ""))
         return
 
     if noun == "api":
@@ -264,6 +307,7 @@ def main():
             state["statuses"].setdefault(sha, []).insert(0, fields)
             save(state)
         else:
+            fault(state, "status")
             latest, seen = [], set()
             for s in state["statuses"].get(sha, []):
                 if s["context"] not in seen:

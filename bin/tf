@@ -11,11 +11,14 @@
     # a label is non-empty, printable, with no comma, on create and edit (else exit 2)
     tf issue close N
     tf pr create --title T (--body B | --body-file F) [--base B]   # F may be - for stdin
-    tf pr list
+    tf pr edit N [--title T] [--body B | --body-file F]   # F may be - for stdin; at least one flag; refused while claimed or approved
+    tf pr list [--state open|closed|merged|all]   # default open; a state other than open adds a state column
+    tf pr comments N                             # the PR's conversation (author, time, body), open or not
+    tf pr checks N                               # read-only: each check, and the failed-step log of a red one
     tf pr view N
     tf pr checkout N                             # review team worktree only
     tf pr claim N | tf pr release N
-    tf pr gate N
+    tf pr gate N                                 # local: exit 2 if scripts/gate.sh could not run, 1 if it is red
     tf pr diff N [PATH ...]                      # base...head, after tf pr checkout
     tf pr review N --verdict APPROVE|REQUEST_CHANGES --sha SHA (--body B | --body-file F)   # F may be - for stdin
     tf pr merge N
@@ -47,7 +50,9 @@ The mode comes from `forge` in .claude/teamflow.json (see teamflow-config):
 On GitHub, `tf pr gate` and an unenforced `tf pr merge` (no ruleset requiring
 both contexts) wait for pending CI checks, polling every TF_GATE_POLL seconds
 (default 15) for up to TF_GATE_WAIT seconds (default 480), then report the
-result. An unenforced merge judges the `gate` check alone, whatever else is
+result. `tf pr gate` judges every required check and the `gate` check: a red or pending `gate` fails
+it whichever checks are required, and without a `gate` check it exits 2 (after the wait), even when
+other required checks pass. An unenforced merge judges the `gate` check alone, whatever else is
 required, and merges directly; if another required check is red or pending,
 GitHub is expected to refuse that merge (exit 1; by reading only, not
 observed). With a ruleset requiring both, `tf pr merge` does not wait for
@@ -65,9 +70,10 @@ an APPROVE for the head. TF_GATE_WAIT must be a finite number >= 0 and
 TF_GATE_POLL a finite number > 0, else exit 2 (also for `tf pr merge`).
 
 Exit codes: 0 ok, 1 error, 2 setup or usage problem, 3 refused because of PR
-state (claimed, moved head, no approval, or after the wait of tf pr gate or
-tf pr merge, CI still running or unreadable), 4 the verdict of tf pr review is
-recorded but auto-merge was not armed. Exit 3 is a STOP, not a retry signal.
+state (claimed, moved head, no approval, PR state unreadable, or after the wait of
+tf pr gate or tf pr merge, CI still running or unreadable), 4 the verdict of tf pr review is
+recorded but auto-merge was not armed. (tf pr edit refuses, exit 3, a PR that is not open, one
+that is claimed, and one with an APPROVE for its current head.) Exit 3 is a STOP, not a retry signal.
 """
 
 import argparse
@@ -91,6 +97,10 @@ GATE = "gate"
 
 class Refused(Exception):
     """The command is valid but the PR or repository state forbids it (exit 3)."""
+
+
+class Unreadable(Refused):
+    """A read of PR state (its head, its review status) failed or was not JSON: a STOP (exit 3), not an error."""
 
 
 class SetupError(Exception):
@@ -157,6 +167,21 @@ def check_publishable(base):
 def check_body(text):
     if os.path.isfile(TEMPLATE) and read_file(TEMPLATE).strip() == text.strip():
         raise Refused(f"the PR body is the unmodified {TEMPLATE}; fill it in first")
+
+
+def refuse_edit(n, state, claimed, approved):
+    """Why `tf pr edit` must not change #n: it is not open, a review is in progress, or an APPROVE stands for
+    its head (the body's Closes lines would change what the review approved)."""
+    if state != "open":
+        raise Refused(f"#{n} is {state}")
+    if claimed:
+        raise Refused(f"#{n} is claimed: a review is in progress; edit it after the verdict")
+    if approved:
+        raise Refused(f"#{n} has an APPROVE for its current head; an edit now would change what was approved")
+
+
+def edited(n, title, body):
+    return f"#{n}: edited " + ", ".join(f for f, v in (("body", body), ("title", title)) if v is not None)
 
 
 def copy_env(main_tree):
@@ -262,6 +287,18 @@ class Local:
 
     # PRs
 
+    def pr_edit(self, n, title, body):
+        r = self._load(n, "pr")
+        last = r["reviews"][-1] if r["reviews"] else None
+        refuse_edit(n, r["state"], (self.claims / str(n)).is_dir(),
+                    bool(last) and last["verdict"] == "APPROVE" and last["sha"] == self._tip(r))
+        if title is not None:
+            r["title"] = title
+        if body is not None:
+            r["body"] = body
+        self._save(r)
+        print(edited(n, title, body))
+
     def pr_create(self, title, body, base):
         branch = check_publishable(base)
         check_body(body)
@@ -273,11 +310,16 @@ class Local:
                        "branch": branch, "base": base, "state": "open", "reviews": []})
         print(f"#{n} ({branch} -> {base})")
 
-    def pr_list(self):
+    def pr_list(self, state="open"):
         for path in sorted(self.items.glob("*.json"), key=lambda p: int(p.stem)):
             r = json.loads(read_file(path))
-            if r["kind"] == "pr" and r["state"] == "open":
-                print(f"#{r['number']}\t{r['title']}\t{r['branch']} -> {r['base']}")
+            if r["kind"] == "pr" and state in ("all", r["state"]):
+                print(f"#{r['number']}\t{r['title']}\t{r['branch']} -> {r['base']}" + ("" if state == "open" else f"\t{r['state']}"))
+
+    def pr_comments(self, n):
+        # A local PR's conversation is its reviews; a record keeps no author.
+        for v in self._load(n, "pr")["reviews"]:
+            print(f"--- {v['at']} - (review: {v['verdict']} at {v['sha'][:12]})\n{v['body']}")
 
     def pr_view(self, n):
         r = self._load(n, "pr")
@@ -326,14 +368,31 @@ class Local:
             pass
         print(f"#{n}: released")
 
-    def pr_gate(self, n):
+    def run_gate(self, n, capture=False):
+        """Run scripts/gate.sh in this worktree, which must be at #n's head: (exit code, its output if `capture`)."""
         r = self._load(n, "pr")
         if git("rev-parse", "HEAD") != self._tip(r):
             raise Refused(f"this worktree is not at #{n}'s head; run tf pr checkout {n} first")
         if not os.access("scripts/gate.sh", os.X_OK):
-            raise SetupError("scripts/gate.sh is missing or not executable")
-        if subprocess.run(["./scripts/gate.sh"]).returncode:
-            sys.exit(1)  # gate.sh's own code (2, 3, 127, a signal) must not read as setup or a STOP
+            raise SetupError("the gate could not run: scripts/gate.sh is missing or not executable")
+        try:
+            result = subprocess.run(["./scripts/gate.sh"], text=True, **({"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT} if capture else {}))
+        except OSError as e:  # an interpreter that does not exist
+            raise SetupError(f"the gate could not run: {e}") from None
+        code = result.returncode
+        if code in (126, 127) or code < 0:  # not executable, not found, or killed by a signal (negative)
+            raise SetupError("the gate could not run: scripts/gate.sh " + (f"was killed by signal {-code}" if code < 0 else f"exited {code}"))
+        return code, result.stdout
+
+    def pr_gate(self, n):
+        if self.run_gate(n)[0]:
+            sys.exit(1)  # red: gate.sh's own code (1, 2, 3) must not read as setup or a STOP
+
+    def pr_checks(self, n):
+        """Read-only view of the gate: runs scripts/gate.sh again and prints the tail of its output and the result."""
+        code, output = self.run_gate(n, capture=True)
+        print("\n".join(output.splitlines()[-LOG_TAIL:]))
+        print(f"{GATE}: " + ("pass" if code == 0 else f"fail (exit {code})"))
 
     def pr_review(self, n, verdict, sha, body):
         r = self._load(n, "pr")
@@ -410,6 +469,7 @@ def gate_timing():
     return wait, poll
 
 
+LOG_TAIL = 80  # lines of a failed-step log or local gate output that `tf pr checks` prints
 CHECK_FIELDS = "name,bucket,state,workflow,event,link,startedAt,completedAt,description"  # what `gh pr checks --json` accepts, run against gh 2.103.3
 
 
@@ -437,12 +497,19 @@ class GitHub:
     def api(self, *args):
         return run("gh", "api", *args)
 
+    def read(self, what, call, *args, pick=lambda data: data):
+        """JSON from a gh read of PR state. A failed call, non-JSON or an unexpected shape is Unreadable (exit 3)."""
+        try:
+            return pick(json.loads(call(*args)))
+        except (RuntimeError, ValueError, KeyError, TypeError) as e:
+            raise Unreadable(f"could not read {what}: {e}") from None
+
     def head(self, n, extra=""):
-        return json.loads(self.gh("pr", "view", str(n), "--json", "headRefOid,headRefName,baseRefName,state,title,body,files" + extra))
+        return self.read(f"#{n}", self.gh, "pr", "view", str(n), "--json", "headRefOid,headRefName,baseRefName,state,title,body,files" + extra)
 
     def statuses(self, sha):
-        data = json.loads(self.api(f"repos/{self.slug}/commits/{sha}/status"))
-        return [s for s in data["statuses"] if s["context"] == STATUS]
+        return self.read(f"the review status of {sha[:12]}", self.api, f"repos/{self.slug}/commits/{sha}/status",
+                         pick=lambda data: [s for s in data["statuses"] if s["context"] == STATUS])
 
     def set_status(self, sha, state, description):
         self.api("--method", "POST", f"repos/{self.slug}/statuses/{sha}",
@@ -493,15 +560,57 @@ class GitHub:
 
     # PRs
 
+    def pr_edit(self, n, title, body):
+        pr = self.head(n)
+        latest = self.statuses(pr["headRefOid"])
+        state = latest[0]["state"] if latest else None
+        refuse_edit(n, pr["state"].lower(), state == "pending", state == "success")
+        self.gh("pr", "edit", str(n), *(["--title", title] if title is not None else []),
+                *(["--body", body] if body is not None else []))
+        print(edited(n, title, body))
+
     def pr_create(self, title, body, base):
         branch = check_publishable(base)
         check_body(body)
         git("push", "--quiet", "-u", self.remote, branch)
         print(self.gh("pr", "create", "--base", base, "--head", branch, "--title", title, "--body", body))
 
-    def pr_list(self):
-        for p in json.loads(self.gh("pr", "list", "--state", "open", "--json", "number,title,headRefName,baseRefName")):
-            print(f"#{p['number']}\t{p['title']}\t{p['headRefName']} -> {p['baseRefName']}")
+    def pr_list(self, state="open"):
+        for p in json.loads(self.gh("pr", "list", "--state", state, "--json", "number,title,headRefName,baseRefName,state", "--limit", "200")):
+            print(f"#{p['number']}\t{p['title']}\t{p['headRefName']} -> {p['baseRefName']}" + ("" if state == "open" else f"\t{p['state'].lower()}"))
+
+    def pr_comments(self, n):
+        pr = self.read(f"#{n}", self.gh, "pr", "view", str(n), "--json", "comments,reviews")
+        items = [(c["createdAt"], c["author"]["login"], "comment", c["body"]) for c in pr["comments"]] + \
+                [(v["submittedAt"], v["author"]["login"], f"review: {v['state']}", v["body"]) for v in pr["reviews"] if v["body"]]
+        for at, author, kind, text in sorted(items, key=lambda i: i[0]):
+            print(f"--- {at} {author} ({kind})\n{text}")
+
+    def pr_checks(self, n):
+        """Read-only: each check of the PR, and for a failed one its link and the tail of its failed-step log
+        (`gh run view <run id> --log-failed`, the run id read from the check's link; run against fake gh only)."""
+        try:
+            checks = self.checks(n, required=False)
+        except RuntimeError as e:
+            raise Unreadable(f"could not read CI: {e}") from None
+        if GATE not in {c["name"] for c in checks}:
+            print(f"{GATE}: missing (#{n} has no `{GATE}` check)")
+        for c in checks:
+            print(f"{c['name']}: {c['bucket']}")
+            if c["bucket"] not in ("fail", "cancel"):
+                continue
+            print(f"  link: {c.get('link', '-')}")
+            run_id = re.search(r"/runs/(\d+)", c.get("link") or "")
+            if not run_id:
+                print("  failed-step log: no run id in the link")
+                continue
+            try:
+                log = self.gh("run", "view", run_id.group(1), "--log-failed")
+            except RuntimeError as e:
+                print(f"  failed-step log unreadable: {e}")
+                continue
+            print(f"  failed-step log (last {LOG_TAIL} lines):")
+            print("\n".join("    " + line for line in log.splitlines()[-LOG_TAIL:]))
 
     def pr_view(self, n):
         pr = self.head(n, ",mergeStateStatus,autoMergeRequest")
@@ -554,6 +663,17 @@ class GitHub:
         gh exits 8 while checks are pending (`gh pr checks --help`), so the exit code alone does
         not say the call failed: stdout that parses as a JSON list is the answer. Without one,
         only gh's "no [required] checks reported" means none; anything else is a failure.
+
+        Read, not run (gh 2.102.0: `gh pr checks --help` and the strings in the binary): exit 8 means
+        "Checks pending", and the messages `no checks reported on the '%s' branch` and `no required checks
+        reported on the '%s' branch` exist. Run against gh 2.103.3 (#254): `--json` with the CHECK_FIELDS
+        answered for a completed check. Not verified (never run against real gh), and what tf relies on:
+        - JSON at exit 8: that `--json` still prints the list while checks are pending. If it prints
+          nothing, every pending poll is a failed call (`tf pr gate` exits 1 at the bound, not 3).
+        - the "checks reported" stderr text and the exit code it comes with. If gh rewords it, a repository
+          without a ruleset fails `--required` and `tf pr gate` and `tf pr merge` exit 1, not fall back to `gate`.
+        - what an empty head returns.
+        Both failures are closed (nothing merges). tests/fake_gh.py models these assumptions; it is not evidence.
         """
         args = ["gh", "pr", "checks", str(n), "-R", self.slug, "--json", CHECK_FIELDS]
         result = subprocess.run(args + (["--required"] if required else []), text=True, capture_output=True)
@@ -567,13 +687,14 @@ class GitHub:
             raise RuntimeError(f"gh pr checks failed ({result.returncode}): {(result.stderr or result.stdout).strip()}")
         return [c for c in data if c["name"] != STATUS]
 
-    def polls(self, n, own=False):
+    def polls(self, n, own=False, with_gate=False):
         """Yield (required, checks, error) once per poll of the PR's gating checks, until one TF_GATE_WAIT deadline.
 
         `required` is the PR's required checks, `checks` those that gate it (the required ones, else the
-        `gate` check), `error` the failed read, if any. With `own`, tf does not trust the required checks:
-        `required` stays empty and `checks` is the `gate` check alone. The caller stops the loop when it has
-        what it needs; the last yield is the state at the deadline. A failed or empty poll is retried.
+        `gate` check; with `with_gate`, the required ones and the `gate` check), `error` the failed read, if any.
+        With `own`, tf does not trust the required checks: `required` stays empty and `checks` is the `gate`
+        check alone. The caller stops the loop when it has what it needs; the last yield is the state at the
+        deadline. A failed or empty poll is retried.
         """
         wait, poll = gate_timing()
         deadline, announced = time.monotonic() + wait, False
@@ -581,7 +702,10 @@ class GitHub:
             error = None
             try:
                 required = [] if own else self.checks(n, required=True)
-                checks = required or [c for c in self.checks(n, required=False) if c["name"] == GATE]
+                checks = required
+                if with_gate or not required:
+                    names = {c["name"] for c in required}
+                    checks = required + [c for c in self.checks(n, required=False) if c["name"] == GATE and GATE not in names]
             except RuntimeError as e:
                 required, checks, error = [], [], e  # transient: never fall back to `gate` alone on a failed --required query
             yield required, checks, error
@@ -599,14 +723,14 @@ class GitHub:
         wait = gate_timing()[0]
         if error:
             raise Refused(f"could not read CI within {wait:g}s: {error}")
-        if not checks:
+        if GATE not in {c["name"] for c in checks}:
             raise SetupError(f"#{n} has no `{GATE}` check; add templates/ci.yml as .github/workflows/gate.yml")
         for c in checks:
             print(f"{c['name']}: {c['bucket']}")
         if pending_names(checks):
             try:  # a pending check at the deadline: show enough of gh's answer to tell a slow run from a stale rollup (#254)
                 head = self.head(n)["headRefOid"]
-            except RuntimeError as e:
+            except Unreadable as e:
                 head = f"unreadable ({e})"
             print(f"head: {head}")
             for c in checks:
@@ -617,9 +741,9 @@ class GitHub:
             sys.exit(1)
 
     def pr_gate(self, n):
-        """CI replaces the reviewer's local run: the required checks, or else the `gate` check, must have passed."""
-        for required, checks, error in self.polls(n):
-            if checks and not pending_names(checks):
+        """CI replaces the reviewer's local run: the required checks and the `gate` check must all have passed."""
+        for required, checks, error in self.polls(n, with_gate=True):
+            if GATE in {c["name"] for c in checks} and not pending_names(checks):  # a missing `gate` is retried until the deadline
                 break
         self.judge(n, checks, error)
 
@@ -827,6 +951,16 @@ def body(a):
     return sys.stdin.read() if a.body_file == "-" else read_file(a.body_file)
 
 
+def edit_pr(a):
+    """(title, body) for tf pr edit; at least one is given, and a body is never the unedited template."""
+    text = body(a) if a.body is not None or a.body_file is not None else None
+    if a.title is None and text is None:
+        raise SetupError("pr edit needs --title, --body or --body-file")
+    if text is not None:
+        check_body(text)
+    return a.title, text
+
+
 def check_labels(labels):
     # A comma may split in gh (from gh's help text; unverified, #171) and fakes a second label in `issue list`; a control character (C0, DEL, C1
     # such as U+0085) fakes a line. isprintable also refuses other non-ASCII spaces and unassigned characters.
@@ -881,8 +1015,14 @@ def main():
     c.add_argument("--title", required=True)
     body_args(c)
     c.add_argument("--base")
-    pr.add_parser("list")
-    for verb in ("view", "checkout", "claim", "release", "gate", "merge"):
+    c = pr.add_parser("edit")
+    c.add_argument("n", type=int)
+    c.add_argument("--title")
+    group = c.add_mutually_exclusive_group()
+    group.add_argument("--body")
+    group.add_argument("--body-file")
+    pr.add_parser("list").add_argument("--state", choices=["open", "closed", "merged", "all"], default="open")
+    for verb in ("view", "comments", "checks", "checkout", "claim", "release", "gate", "merge"):
         pr.add_parser(verb).add_argument("n", type=int)
     c = pr.add_parser("diff")
     c.add_argument("n", type=int)
@@ -909,7 +1049,10 @@ def main():
              "close": lambda: f.issue_close(a.n)}[a.verb]()
         else:
             {"create": lambda: f.pr_create(a.title, body(a), a.base or f.cfg["base"]),
-             "list": f.pr_list,
+             "edit": lambda: f.pr_edit(a.n, *edit_pr(a)),
+             "list": lambda: f.pr_list(a.state),
+             "comments": lambda: f.pr_comments(a.n),
+             "checks": lambda: f.pr_checks(a.n),
              "view": lambda: f.pr_view(a.n),
              "checkout": lambda: f.pr_checkout(a.n),
              "claim": lambda: f.pr_claim(a.n),
