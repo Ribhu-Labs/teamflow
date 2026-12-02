@@ -175,9 +175,19 @@ from goal to merged PR is not verified.**
 in its history while the new agents and `tf` load. That is from the Claude
 Code docs, untested.
 
-**Agent teams.** `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` is not recommended
-and is untested with teamflow. If it is on and the leads behave differently,
-set it to `0`.
+**Agent teams.** `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` is not recommended.
+Leave it off, and if it is on and the leads behave differently, set it to `0`.
+Observed in one manager session with the flag on (Claude Code 2.1.311,
+read from its transcript, #318): the 10 spawns by leads that passed a `name`
+to `Agent` came back as teammates ("will receive instructions via mailbox"),
+without the `SubagentHandback` tool, and their final reports reached no one;
+the leads got results only by asking each teammate to resend by `SendMessage`.
+Unnamed spawns in that session behaved normally. `hooks/check-spawn` now
+denies an `Agent` call by a teamflow agent whose input has a non-empty `name`
+or `team_name`, so a lead cannot make this mistake whatever the flag says.
+The `name` field is read from those transcripts; `team_name` is from the
+Claude Code agent-teams docs and not verified against a recorded event. The
+hook does not check the manager's own main-thread spawns.
 
 **Settings file.** After a `-p` run that behaves as if a setting is missing,
 run `claude doctor` to see what it dropped. Under `-p`, a broken

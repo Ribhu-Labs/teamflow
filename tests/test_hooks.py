@@ -125,6 +125,23 @@ class SpawnHook(unittest.TestCase):
         self.assertNoDecision(run(json.dumps(
             {"tool_input": {"subagent_type": "x"}, "agent_type": 5})))
 
+    def test_named_spawn_by_a_teamflow_caller_is_denied(self):
+        # A named spawn can become an agent-team teammate with no hand-back (#318).
+        for caller, types in ALLOWED.items():
+            for field in ("name", "team_name"):
+                with self.subTest(caller=caller, field=field):
+                    event = {"agent_type": "teamflow:" + caller, "tool_input": {
+                        "subagent_type": "teamflow:" + types[0], field: "x"}}
+                    self.assertDenied(run(json.dumps(event)), "unnamed")
+
+    def test_empty_or_null_name_is_not_a_named_spawn(self):
+        for value in ("", None):
+            with self.subTest(name=value):
+                event = {"agent_type": "teamflow:research-lead", "tool_input": {
+                    "subagent_type": "teamflow:researcher",
+                    "name": value, "team_name": value}}
+                self.assertNoDecision(run(json.dumps(event)))
+
     def test_unparseable_input_blocks_with_exit_2(self):
         for text in ("", "not json", "[1, 2]", '"teamflow:manager"', "null"):
             with self.subTest(stdin=text):

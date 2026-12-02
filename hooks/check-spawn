@@ -6,7 +6,9 @@ lead running as a subagent could spawn any type. This checks the caller's
 agent_type against tool_input.subagent_type instead.
 
 No output and exit 0 is "no decision": normal permission handling applies.
-A pair outside the table is denied; input we cannot trust blocks (exit 2).
+A pair outside the table is denied, and so is a spawn with a `name` or
+`team_name` (#318): with agent teams on, a named spawn can become a teammate
+whose final report reaches no one. Input we cannot trust blocks (exit 2).
 """
 import json
 import sys
@@ -19,6 +21,15 @@ ALLOWED = {
     "impl-lead": ("implementer",),
     "review-lead": tuple(f"{r}-reviewer" for r in REVIEWERS),
 }
+
+
+def deny(reason):
+    print(json.dumps({"hookSpecificOutput": {
+        "hookEventName": "PreToolUse",
+        "permissionDecision": "deny",
+        "permissionDecisionReason": reason,
+    }}))
+    return 0
 
 
 def main():
@@ -37,18 +48,17 @@ def main():
 
     tool_input = event.get("tool_input")
     requested = tool_input.get("subagent_type") if isinstance(tool_input, dict) else None
+    if isinstance(tool_input, dict) and any(tool_input.get(k) for k in ("name", "team_name")):
+        return deny("teamflow spawns are unnamed: a named spawn can become an agent-team "
+                    "teammate whose final report never reaches the lead. "
+                    "Retry without name or team_name.")
     allowed = [PREFIX + t for t in ALLOWED.get(caller[len(PREFIX):], ())]
     if isinstance(requested, str) and requested in allowed:
         return 0
 
     reason = (f"{caller} may not spawn {requested!r}. "
               f"It may spawn: {', '.join(allowed) if allowed else 'nothing'}.")
-    print(json.dumps({"hookSpecificOutput": {
-        "hookEventName": "PreToolUse",
-        "permissionDecision": "deny",
-        "permissionDecisionReason": reason,
-    }}))
-    return 0
+    return deny(reason)
 
 
 if __name__ == "__main__":
