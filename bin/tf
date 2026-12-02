@@ -47,7 +47,9 @@ The mode comes from `forge` in .claude/teamflow.json (see teamflow-config):
 On GitHub, `tf pr gate` and an unenforced `tf pr merge` (no ruleset requiring
 both contexts) wait for pending CI checks, polling every TF_GATE_POLL seconds
 (default 15) for up to TF_GATE_WAIT seconds (default 480), then report the
-result. An unenforced merge judges the `gate` check alone, whatever else is
+result. `tf pr gate` judges every required check and the `gate` check: a red or pending `gate` fails
+it whichever checks are required, and without a `gate` check it exits 2 (after the wait), even when
+other required checks pass. An unenforced merge judges the `gate` check alone, whatever else is
 required, and merges directly; if another required check is red or pending,
 GitHub is expected to refuse that merge (exit 1; by reading only, not
 observed). With a ruleset requiring both, `tf pr merge` does not wait for
@@ -595,13 +597,14 @@ class GitHub:
             raise RuntimeError(f"gh pr checks failed ({result.returncode}): {(result.stderr or result.stdout).strip()}")
         return [c for c in data if c["name"] != STATUS]
 
-    def polls(self, n, own=False):
+    def polls(self, n, own=False, with_gate=False):
         """Yield (required, checks, error) once per poll of the PR's gating checks, until one TF_GATE_WAIT deadline.
 
         `required` is the PR's required checks, `checks` those that gate it (the required ones, else the
-        `gate` check), `error` the failed read, if any. With `own`, tf does not trust the required checks:
-        `required` stays empty and `checks` is the `gate` check alone. The caller stops the loop when it has
-        what it needs; the last yield is the state at the deadline. A failed or empty poll is retried.
+        `gate` check; with `with_gate`, the required ones and the `gate` check), `error` the failed read, if any.
+        With `own`, tf does not trust the required checks: `required` stays empty and `checks` is the `gate`
+        check alone. The caller stops the loop when it has what it needs; the last yield is the state at the
+        deadline. A failed or empty poll is retried.
         """
         wait, poll = gate_timing()
         deadline, announced = time.monotonic() + wait, False
@@ -609,7 +612,10 @@ class GitHub:
             error = None
             try:
                 required = [] if own else self.checks(n, required=True)
-                checks = required or [c for c in self.checks(n, required=False) if c["name"] == GATE]
+                checks = required
+                if with_gate or not required:
+                    names = {c["name"] for c in required}
+                    checks = required + [c for c in self.checks(n, required=False) if c["name"] == GATE and GATE not in names]
             except RuntimeError as e:
                 required, checks, error = [], [], e  # transient: never fall back to `gate` alone on a failed --required query
             yield required, checks, error
@@ -627,7 +633,7 @@ class GitHub:
         wait = gate_timing()[0]
         if error:
             raise Refused(f"could not read CI within {wait:g}s: {error}")
-        if not checks:
+        if GATE not in {c["name"] for c in checks}:
             raise SetupError(f"#{n} has no `{GATE}` check; add templates/ci.yml as .github/workflows/gate.yml")
         for c in checks:
             print(f"{c['name']}: {c['bucket']}")
@@ -645,9 +651,9 @@ class GitHub:
             sys.exit(1)
 
     def pr_gate(self, n):
-        """CI replaces the reviewer's local run: the required checks, or else the `gate` check, must have passed."""
-        for required, checks, error in self.polls(n):
-            if checks and not pending_names(checks):
+        """CI replaces the reviewer's local run: the required checks and the `gate` check must all have passed."""
+        for required, checks, error in self.polls(n, with_gate=True):
+            if GATE in {c["name"] for c in checks} and not pending_names(checks):  # a missing `gate` is retried until the deadline
                 break
         self.judge(n, checks, error)
 

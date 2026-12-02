@@ -800,6 +800,33 @@ class GitHubFlow(unittest.TestCase):
         self.set_fault("view", "garbage")
         self.assertEqual(self.tf("pr", "view", "2").returncode, 3)  # every PR-state read, not only merge's
 
+    def gate_with_only_build_required(self, checks, **env):
+        head = self.rev.exists() and git("rev-parse", "HEAD", cwd=self.rev) or self.open_pr()
+        state = self.gh_state()
+        state["checks"][head] = checks
+        state.update(required=True, required_names=["build"])
+        self.state.write_text(json.dumps(state))
+        return self.tf("pr", "gate", "2", cwd=self.rev, env={"TF_GATE_WAIT": "0.1", "TF_GATE_POLL": "0.01", **env})
+
+    def test_gate_judges_the_gate_check_whichever_checks_are_required(self):
+        # #238 R1: `build` is the only required check, green; a red `gate` must still fail the gate
+        result = self.gate_with_only_build_required([{"name": "build", "bucket": "pass"}, {"name": "gate", "bucket": "fail"}])
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("gate: fail", result.stdout)
+        # R2: a pending `gate` is waited for under the same rules, then exit 3
+        result = self.gate_with_only_build_required([{"name": "build", "bucket": "pass"}, {"name": "gate", "bucket": "pending"}])
+        self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+        self.assertIn("still running: gate", result.stderr)
+        # both green passes
+        result = self.gate_with_only_build_required([{"name": "build", "bucket": "pass"}, {"name": "gate", "bucket": "pass"}])
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_gate_with_required_checks_but_no_gate_check_is_exit_2(self):
+        # #238 Q2: required checks alone no longer stand in for the missing `gate` check
+        result = self.gate_with_only_build_required([{"name": "build", "bucket": "pass"}])
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("no `gate` check", result.stderr)
+
     def test_enforced_repository_uses_auto_merge(self):
         head = self.open_pr()
         self.set_checks(head, "pass", required=True)

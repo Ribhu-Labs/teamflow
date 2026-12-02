@@ -34,7 +34,8 @@ merges, run `tf setup --forge github --apply` once more from the main
 worktree. Rulesets need a public repository or a paid plan; without them
 `tf setup` says so and GitHub mode runs unenforced.
 
-On GitHub, `tf pr gate` and `tf pr merge` can wait for CI (`tf pr review`
+On GitHub, `tf pr gate` judges every required check and also the `gate` check, so a red
+`gate` fails it whichever checks are required (no `gate` check at all is exit 2). It and `tf pr merge` can wait for CI (`tf pr review`
 has no wait, read in `bin/tf`), bounded by
 `TF_GATE_WAIT` and polled every `TF_GATE_POLL`; if your CI takes long, see
 `tf --help` for both settings and how long the wait can run.
