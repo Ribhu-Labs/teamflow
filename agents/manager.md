@@ -171,13 +171,15 @@ Write the goal to .manager-state.json before proceeding.
 
 1. Spawn research-lead (Spawning leads) with the goal, any relevant context,
    and: "Decompose this into well-defined Issues. Report back with the
-   tracking Issue number and the numbers of the Issues you filed when done."
+   tracking Issue number, the numbers of the Issues you filed and the
+   recommended priority order when done."
 2. When research-lead reports: check the tracking Issue, record its number
    in `research_tracking_issue` in .manager-state.json only if the check
    passes, and close it, as the workflow rules say (Issues, Tracking Issues).
    If the check or the close fails, report the failure and its output to the
-   human. Save the filed Issue numbers in `research_issues` (the batch Phase 2
-   names, so a restart keeps it). Proceed to Phase 2.
+   human. Save the filed Issue numbers in `research_issues` in
+   research-lead's priority order (the batch Phase 2 names, so a restart
+   keeps it). Proceed to Phase 2.
 
 ---
 
@@ -187,8 +189,11 @@ The batch is the Issues to plan: the numbers the human gave (Phase 0), the
 Issues research filed (`research_issues`, Phase 1), or the next iteration's Issues (Loop check).
 
 1. Spawn impl-lead (Spawning leads) with exactly: `Plan only. Begin planning
-   pass on Issues #a, #b, ... (plan exactly these). Return the plan table as
-   your final message and spawn nothing.` Its report is the plan table.
+   pass on Issues #a, #b, ... (plan exactly these, listed in priority order).
+   Return the plan table as your final message and spawn nothing.` List a
+   research batch in `research_issues` order, research-lead's priority order;
+   list any other batch in the order it was given. Its report is the plan
+   table.
 2. Keep the table in the conversation: it is not written to the state file.
 3. If `teamflow_auto_approve` (read at Startup) is `low`, check the plan
    yourself (workflow rules, Handoffs, Research → Implementation,

@@ -73,8 +73,8 @@ stops and asks.
    alone, or a brief that names Issues without a mode): show the table in
    this session and wait for an answer typed here, spawning nothing before it.
    The manager sends exactly `Plan only. Begin planning pass on Issues #a, #b,
-   ... (plan exactly these). Return the plan table as your final message and
-   spawn nothing.` or `Plan approved. Execute exactly this plan:` followed by
+   ... (plan exactly these, listed in priority order). Return the plan table
+   as your final message and spawn nothing.` or `Plan approved. Execute exactly this plan:` followed by
    the table. The classification for auto-approval is the manager's check, not
    yours (workflow rules, Handoffs, Research → Implementation, Auto-approval).
 
