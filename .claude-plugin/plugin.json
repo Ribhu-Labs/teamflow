@@ -1,6 +1,6 @@
 {
   "name": "teamflow",
-  "version": "0.25.0",
+  "version": "0.26.0",
   "description": "A research, implementation and review agent pipeline with the review team taking part in every PR before it merges (review-lead is the only actor that arms or runs a merge) and an optional post-merge review",
   "author": {
     "name": "Ashish Kansara"
