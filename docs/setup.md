@@ -47,20 +47,30 @@ lists the checks that the team works.
 version not recorded; not re-run here) that auto mode refused `tf issue
 close` ("[External System Writes]") until `"Bash(tf *)"` was in
 `permissions.allow`, and refused reviewer `tf pr merge` runs ("[Merge Without
-Review]") even with the rule in the shared file, cause unverified. A count
-over that project's session transcripts (a research-lead, reported on #227;
-not re-run here) found plain `tf pr merge <N>` refused 0 times and run 21
-times, and `tf pr merge <N>` with more on the same line (for example `; echo
-"exit=$?"`) refused 10 times and run 42 times. That is a correlation, not an
-established cause. The reasons and rule syntax were not checked against
-Claude Code's docs. In GitHub mode with the ruleset, `tf pr review
---verdict APPROVE` now arms auto-merge itself, so the reviewer runs no merge
-command on the normal path (decided on #227; the merging actor is now
-review-lead, whose prompt carries the same steps, read, not run). Auto mode reads the command
+Review]") even with the rule in the shared file, cause unverified. The
+evidence on chained and plain `tf` commands, and the rule to run each `tf`
+command as its own Bash call, are in the workflow skill
+(`skills/workflow/SKILL.md`, "Issues and PRs: `tf`", *Command form*), stated
+once there. The reasons and rule syntax were not checked against Claude
+Code's docs. In GitHub mode with the ruleset, `tf pr review --verdict
+APPROVE` now arms auto-merge itself, so the reviewer runs no merge command on
+the normal path (decided on #227; the merging actor is now review-lead, whose
+prompt carries the same steps, read, not run). Auto mode reads the command
 text, not what `tf` runs inside it, and whether it treats `tf pr review`
-differently from `tf pr merge` is untested. If auto
-mode stops your sessions, add the rule to an existing `permissions.allow` in
-the repository root where you start the manager:
+differently from `tf pr merge` is untested. If auto mode stops your sessions,
+add the rule to an existing `permissions.allow` in the repository root where
+you start the manager. Two consequences of the rule `Bash(tf *)`, both
+unverified (decided on #127):
+
+- It may override the auto-mode classifier's separate guard on merges. That
+  guard refused `tf pr merge 116` in #117; whether an allow rule disables it
+  is unverified.
+- It matches by command name, so any executable named `tf` earlier on PATH
+  (Terraform, for example, linked as `tf`) would be auto-allowed with any
+  arguments. How Claude Code resolves the name, and whether the plugin `bin/`
+  directory is the only `tf` on a session's PATH, are unverified.
+
+Where to put the rule:
 
 - `.claude/settings.json` is committed, so every worktree and collaborator
   gets the rule. It matches every `tf` subcommand, `tf pr merge` and `tf
