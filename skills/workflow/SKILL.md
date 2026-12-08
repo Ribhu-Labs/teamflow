@@ -58,9 +58,10 @@ needed), so no rule here depends on it.
 
 - **Research → Implementation.** research-lead's final report to the manager:
   tracking Issue number, the numbers of the Issues filed, priority order. The
-  manager spawns impl-lead with "Plan only. Begin planning pass on Issues #a,
-  #b, ... (plan exactly these). Return the plan table as your final message
-  and spawn nothing." After approval it spawns a fresh impl-lead with "Plan
+  manager asks research-lead for that priority order, saves the Issue
+  numbers in it, and spawns impl-lead with "Plan only. Begin planning pass on
+  Issues #a, #b, ... (plan exactly these, listed in priority order). Return
+  the plan table as your final message and spawn nothing." After approval it spawns a fresh impl-lead with "Plan
   approved. Execute exactly this plan:" plus the table verbatim.
   - *Auto-approval.* The one statement of the rule: the agent prompts point
     here. It applies when `teamflow-config teamflow_auto_approve` is `low`
