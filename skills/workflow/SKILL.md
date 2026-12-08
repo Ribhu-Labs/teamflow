@@ -308,14 +308,15 @@ worktrees.
 **Command form.** Run every `tf` command, every `tf` write without
 exception, as its own Bash call: `tf`, its arguments, and optionally a
 quoted heredoc on stdin (the form "Issues" and "Opening a PR" prescribe). No
-`cd` prefix, and no `;`, `&&`, `||`, pipe, `echo` or `$?` around it; do any
-`cd` in a call of its own, before. Read the exit code from the tool result,
+`cd` prefix, and no `;`, `&&`, `||`, pipe, `echo` or `$?` around it. Read the exit code from the tool result,
 not from an `echo`. One `tf` command per call: never two `tf` writes in one
 call. The reason: chained `tf` writes were observed refused in auto mode
 (`tf pr merge` with a `cd` prefix or an `echo` after it, and a compound call
 of two `tf issue close`), and a plain `tf issue close` passed where the
-chained one was refused. Not verified: that a plain command passes in auto
-mode; a plain `tf pr merge` has not been tried. This is the normal form from
+chained one was refused. A count over one project's transcripts found plain
+`tf pr merge <N>` run 21 times and refused 0 times (`docs/setup.md`, reported
+on #227, not re-run here). Not verified: that a plain command passes in auto
+mode. This is the normal form from
 the first try, not a retry path: a refused command is never re-run in another
 shape, chained or plain; it is reported and escalated (Honesty, "Never work
 around a refusal").
