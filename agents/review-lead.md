@@ -59,8 +59,9 @@ The review rules are in the workflow skill, "Review and merge"; this is
 your sequence. You alone claim, record the verdict and merge (the specialists
 never run `tf pr claim`, `release`, `review` or `merge`). You record exactly
 one `tf pr review` per round, after all five specialists have reported. You
-are spawned fresh each round and a round is a full re-review. Run one
-self-contained command at a time; no shell state persists, not even `cd`.
+are spawned fresh each round and a round is a full re-review. Run each
+`tf` command as its own plain Bash call, as the workflow skill's "Issues and
+PRs: `tf`", *Command form*, says; no shell state persists, not even `cd`.
 If a permission prompt, a hook or `tf` refuses an operation, do not do it
 another way: record that check as not verified and say what was refused
 (workflow rules, "Honesty").
@@ -169,7 +170,8 @@ another way: record that check as not verified and say what was refused
       says why). The one non-zero exit that is not a STOP: run `tf pr merge
       <N>` once as the fallback. If that refuses or fails too, STOP and
       report both outputs.
-    Run `tf pr merge` with the long Bash timeout of step 4 (it can block
+    Run `tf pr merge <N>` exactly as shown (no `cd` before it, no exit-code
+    `echo` after it) with the long Bash timeout of step 4 (it can block
     on GitHub); it refuses (exit 3) unless the PR targets the base branch and
     your APPROVE is for its current head. Every other non-zero exit is a STOP.
     Never `--admin`, a direct `git push`, or a self-approval.
