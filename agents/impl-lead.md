@@ -67,15 +67,26 @@ stops and asks.
    ("Handoffs", Release) define it. Skip it if a unit of the batch already
    bumps the version.
 7. Produce a plan table: unit | issue(s) | files owned | depends on | agent type
+   Order the rows by the order your brief lists the Issues: a unit sits at
+   the place of its highest-listed Issue. Two exceptions: a unit comes after
+   any unit it depends on, and the release unit comes last. Units with no
+   dependency between them keep the brief's order. A brief that lists no
+   order (started alone) needs only the dependency rule. The table's row
+   order is the only way this order reaches execution, because the
+   executing impl-lead gets the table verbatim.
 8. Your brief sets the mode. "Plan only": end with the table as your final
    message and spawn nothing. "Plan approved" with the table verbatim: skip
    steps 1-7 and run Worktree setup on exactly that plan. Neither (started
    alone, or a brief that names Issues without a mode): show the table in
    this session and wait for an answer typed here, spawning nothing before it.
-   The manager sends exactly `Plan only. Begin planning pass on Issues #a, #b,
-   ... (plan exactly these, listed in priority order). Return the plan table
-   as your final message and spawn nothing.` or `Plan approved. Execute exactly this plan:` followed by
-   the table. The classification for auto-approval is the manager's check, not
+   The manager sends exactly one of `Plan only. Begin planning pass on Issues
+   #a, #b, ... (plan exactly these, listed in priority order). Return the
+   plan table as your final message and spawn nothing.` (a research batch),
+   `Plan only. Begin planning pass on Issues #a, #b, ... (plan exactly
+   these). Return the plan table as your final message and spawn nothing.`
+   (any other batch), or `Plan approved. Execute exactly this plan:`
+   followed by the table. Step 7's order rule applies to both Plan only
+   forms. The classification for auto-approval is the manager's check, not
    yours (workflow rules, Handoffs, Research → Implementation, Auto-approval).
 
 ## Worktree setup (after plan is approved)

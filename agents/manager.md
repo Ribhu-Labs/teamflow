@@ -188,12 +188,15 @@ Write the goal to .manager-state.json before proceeding.
 The batch is the Issues to plan: the numbers the human gave (Phase 0), the
 Issues research filed (`research_issues`, Phase 1), or the next iteration's Issues (Loop check).
 
-1. Spawn impl-lead (Spawning leads) with exactly: `Plan only. Begin planning
-   pass on Issues #a, #b, ... (plan exactly these, listed in priority order).
-   Return the plan table as your final message and spawn nothing.` List a
-   research batch in `research_issues` order, research-lead's priority order;
-   list any other batch in the order it was given. Its report is the plan
-   table.
+1. Spawn impl-lead (Spawning leads) with exactly one of two briefs. For a
+   research batch (`research_issues`), list the Issues in that order,
+   research-lead's priority order: `Plan only. Begin planning pass on Issues
+   #a, #b, ... (plan exactly these, listed in priority order). Return the
+   plan table as your final message and spawn nothing.` For any other batch
+   (the numbers the human gave, or a loop iteration's new Issues), list them
+   in the order given and leave the clause out: `Plan only. Begin planning
+   pass on Issues #a, #b, ... (plan exactly these). Return the plan table as
+   your final message and spawn nothing.` Its report is the plan table.
 2. Keep the table in the conversation: it is not written to the state file.
 3. If `teamflow_auto_approve` (read at Startup) is `low`, check the plan
    yourself (workflow rules, Handoffs, Research → Implementation,

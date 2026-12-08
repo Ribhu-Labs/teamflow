@@ -57,12 +57,17 @@ needed), so no rule here depends on it.
 ## Handoffs
 
 - **Research → Implementation.** research-lead's final report to the manager:
-  tracking Issue number, the numbers of the Issues filed, priority order. The
-  manager asks research-lead for that priority order, saves the Issue
-  numbers in it, and spawns impl-lead with "Plan only. Begin planning pass on
-  Issues #a, #b, ... (plan exactly these, listed in priority order). Return
-  the plan table as your final message and spawn nothing." After approval it spawns a fresh impl-lead with "Plan
-  approved. Execute exactly this plan:" plus the table verbatim.
+  tracking Issue number, the numbers of the Issues filed, priority order (the
+  manager's brief to research-lead asks for it). The manager saves the Issue
+  numbers in that order and spawns impl-lead with "Plan only. Begin planning
+  pass on Issues #a, #b, ... (plan exactly these, listed in priority order).
+  Return the plan table as your final message and spawn nothing." For any
+  other batch (the numbers the human gave, or a loop iteration's new Issues)
+  it lists them in the order given and leaves the clause out: "Plan only.
+  Begin planning pass on Issues #a, #b, ... (plan exactly these). Return the
+  plan table as your final message and spawn nothing." After approval it
+  spawns a fresh impl-lead with "Plan approved. Execute exactly this plan:"
+  plus the table verbatim.
   - *Auto-approval.* The one statement of the rule: the agent prompts point
     here. It applies when `teamflow-config teamflow_auto_approve` is `low`
     (the default; `none` turns it off, and then every plan waits for the
