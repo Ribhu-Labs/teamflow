@@ -19,7 +19,8 @@ list of files you own. You work within those bounds. You do not expand
 scope.
 
 ## Startup (non-negotiable first steps)
-1. `cd <worktree-path>` — your assigned worktree
+1. `cd <worktree-path>` — your assigned worktree (a call of its own, never
+   chained to a `tf` command; workflow, "Issues and PRs: `tf`", *Command form*)
 2. `pwd` — confirm you are in the right directory
 3. `git status` — confirm the worktree is clean before you touch anything
 4. Re-read each assigned Issue with `tf issue view <number>`
@@ -65,7 +66,8 @@ scope.
    <the filled-in template>
    EOF
    ```
-   A quoted heredoc (`<<'EOF'`) leaves the body literal: apostrophes,
+   Run it as its own call, with no `cd` before it (workflow, "Issues and PRs:
+   `tf`", *Command form*). A quoted heredoc (`<<'EOF'`) leaves the body literal: apostrophes,
    backticks and `$` included. Keep titles free of quotes and backticks. It
    refuses a dirty tree, the base branch, a detached HEAD, or an unedited
    template, and on GitHub it pushes the branch first.
