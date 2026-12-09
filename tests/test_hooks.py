@@ -154,6 +154,14 @@ class SpawnHook(unittest.TestCase):
         self.assertDenied(run(json.dumps(
             {"tool_input": "x", "agent_type": "teamflow:manager"})))
 
+    def test_matcher_covers_agent_and_its_legacy_task_alias(self):
+        # #325: read the matcher as a whole-name regex; Claude Code matcher semantics not verified here.
+        hooks = json.loads((ROOT / "hooks" / "hooks.json").read_text())
+        matcher = hooks["hooks"]["PreToolUse"][0]["matcher"]
+        for name in ("Agent", "Task"):
+            with self.subTest(tool=name):
+                self.assertRegex(name, f"^(?:{matcher})$")
+
 
 if __name__ == "__main__":
     unittest.main()
