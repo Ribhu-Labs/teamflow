@@ -1228,6 +1228,11 @@ class Usage(unittest.TestCase):
                 self.assertIn("--body-file", line)
                 self.assertIn("stdin", line)
 
+    def test_the_dash_c_usage_line_says_relative_paths_resolve_from_it(self):
+        out = sh(TF, "--help", cwd=tempfile.gettempdir()).stdout
+        line = next(l for l in out.splitlines() if l.strip().startswith("tf [-C PATH]"))
+        self.assertIn("relative", line)
+
 
 if __name__ == "__main__":
     unittest.main()

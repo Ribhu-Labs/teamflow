@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """teamflow's one interface to Issues and PRs, local or on GitHub.
 
-    tf [-C PATH] COMMAND ...                     # run COMMAND as if started in the directory PATH (like git -C); PATH must be an existing directory, else exit 2
+    tf [-C PATH] COMMAND ...                     # run COMMAND as if started in the directory PATH (like git -C), so a relative path in a later argument resolves from PATH; PATH must be an existing directory, else exit 2
     tf mode
     tf setup [--forge local|github] [--remote R] [--apply]   # dry run without --apply; R defaults to the configured remote
     tf issue create --title T (--body B | --body-file F) [--label L ...]   # F may be - for stdin
