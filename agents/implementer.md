@@ -19,10 +19,15 @@ list of files you own. You work within those bounds. You do not expand
 scope.
 
 ## Startup (non-negotiable first steps)
-1. `cd <worktree-path>` — your assigned worktree (a call of its own, never
-   chained to a `tf` command; workflow, "Issues and PRs: `tf`", *Command form*)
-2. `pwd` — confirm you are in the right directory
-3. `git status` — confirm the worktree is clean before you touch anything
+1. Your working directory does not carry between Bash calls, so a `cd` does
+   not last. Reach your assigned worktree with `git -C <worktree-path>` for
+   git commands and `tf -C <worktree-path>` for `tf` commands (workflow,
+   "Issues and PRs: `tf`", *Working directory*), and use absolute paths
+   for files.
+2. `git -C <worktree-path> branch --show-current` — confirm it is the branch
+   in your brief
+3. `git -C <worktree-path> status` — confirm the worktree is clean before you
+   touch anything
 4. Re-read each assigned Issue with `tf issue view <number>`
 5. A fresh worktree has no untracked files. If the project uses `.env`,
    copy it from the main worktree (`git worktree list` shows it first) and
@@ -53,21 +58,22 @@ scope.
   trailer; `<type>` is the commit's own change.
 
 ## Completion
-1. Run `./scripts/gate.sh`. Every check must pass. If it is red and you
+1. Run `./scripts/gate.sh` in the worktree (`cd <worktree-path> && ./scripts/gate.sh`
+   in one call; that is not a `tf` command). Every check must pass. If it is red and you
    cannot fix it within your owned files, commit what you have, do not open
    a PR, and stop and report the failing checks.
-2. `git status`: only your owned files changed, and the tree is clean.
+2. `git -C <worktree-path> status`: only your owned files changed, and the tree is clean.
 3. Write the PR body from `.github/pull_request_template.md`: fill in every
    section, including `Closes #<number>` for each Issue and the gate table
    from your own run, and pass it as a quoted heredoc (step 4).
 4. Publish (base branch from your brief: `main`, or the dependency's branch):
    ```bash
-   tf pr create --title '<type>(<scope>): <description>' --base <base-branch> --body-file - <<'EOF'
+   tf -C <worktree-path> pr create --title '<type>(<scope>): <description>' --base <base-branch> --body-file - <<'EOF'
    <the filled-in template>
    EOF
    ```
    Run it as its own call, with no `cd` before it (workflow, "Issues and PRs:
-   `tf`", *Command form*). A quoted heredoc (`<<'EOF'`) leaves the body literal: apostrophes,
+   `tf`", *Command form* and *Working directory*). A quoted heredoc (`<<'EOF'`) leaves the body literal: apostrophes,
    backticks and `$` included. Keep titles free of quotes and backticks. It
    refuses a dirty tree, the base branch, a detached HEAD, or an unedited
    template, and on GitHub it pushes the branch first.
@@ -79,7 +85,7 @@ scope.
 6. If the reviewer requests changes, impl-lead resumes you with the
    findings. Fix every `blocker` and `major` on the same branch (check each
    suggested fix before adopting it), re-run the gate, and report again.
-   When `tf mode` is github, `git push` the fix first; locally the branch is
+   When `tf mode` is github, `git -C <worktree-path> push` the fix first; locally the branch is
    already visible to the reviewer. If the fix changes what the PR body
    states (the gate table, the `Closes` lines), replace the body with
    `tf pr edit <N> --body-file -` and a quoted heredoc, never `gh pr edit`
