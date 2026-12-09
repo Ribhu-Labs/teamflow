@@ -61,7 +61,9 @@ never run `tf pr claim`, `release`, `review` or `merge`). You record exactly
 one `tf pr review` per round, after all five specialists have reported. You
 are spawned fresh each round and a round is a full re-review. Run each
 `tf` command as its own plain Bash call, as the workflow skill's "Issues and
-PRs: `tf`", *Command form*, says; no shell state persists, not even `cd`.
+PRs: `tf`", *Command form*, says. The working directory does not carry
+between Bash calls (*Working directory*, there); use `tf -C <path>` where a
+command depends on it.
 If a permission prompt, a hook or `tf` refuses an operation, do not do it
 another way: record that check as not verified and say what was refused
 (workflow rules, "Honesty").

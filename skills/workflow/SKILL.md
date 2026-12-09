@@ -151,7 +151,7 @@ needed), so no rule here depends on it.
     `.claude-plugin/plugin.json`, the human's update, and a fresh session
     (`/reload-plugins` is untested for subagent definitions).
   - *Trigger.* A unit of the batch touches a shipped path (`agents/`,
-    `skills/`, `bin/`, `hooks/`, `templates/`, `.claude-plugin/`). impl-lead
+    `skills/`, `bin/`, `hooks/`, `templates/`, `.claude-plugin/`, `roles.json`). impl-lead
     decides at planning and checks again before it reports.
   - *One bump.* The batch gets exactly one bump, because parallel units
     would otherwise all edit the same line. Normally that is a final release
@@ -327,6 +327,17 @@ the first try, not a retry path: a refused command is never re-run in another
 shape, chained or plain; it is reported and escalated (Honesty, "Never work
 around a refusal").
 
+**Working directory.** The shell's working directory does not carry between
+Bash calls in a subagent (observed: a release implementer's `cd` was gone by
+the next call, and `tf pr create` ran from `main`; a restatement of the
+Bash tool's description, not run in a subagent by the author of this rule).
+A `tf` command that depends on the worktree (`tf pr create`, `tf pr
+checkout`) is therefore run as `tf -C <worktree> <command>`: still one plain
+command, with no `cd` and no chaining. `-C` is like `git -C`: `tf` changes
+into `<worktree>` before it acts, and exits 2 with a message if the path
+does not exist or is not a directory. Configuration is still read from the
+main worktree.
+
 | | `local` (default) | `github` (adopted) |
 |---|---|---|
 | Issues and PRs | Records in the git common dir, shared by all worktrees, never committed | GitHub Issues and PRs |
@@ -497,8 +508,11 @@ Per finding: **Finding**, **Confidence** (high/medium/low), **Source**
   and `ci` commits are normal on a `fix/` branch); the branch prefix names
   the unit's main type. Code and its tests in the same commit.
 - Never force-push a shared branch. Never merge-then-fix.
-- Implementers: `cd` into your worktree first, never touch files outside it,
-  and `git status` before opening a PR.
+- Implementers: never touch files outside your worktree, and `git status`
+  before opening a PR. The working directory does not carry between Bash
+  calls, so reach the worktree with `tf -C <worktree>` for `tf` commands
+  (Issues and PRs: `tf`, *Working directory*) and `git -C <worktree>` for git
+  commands, not `cd`.
 
 ## The gate
 The project's `./scripts/gate.sh` is the one definition of green. The
