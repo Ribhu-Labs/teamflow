@@ -62,7 +62,7 @@ step "python compiles" compile_python
 manifests_parse() {
     python3 -c 'import json, sys; [json.load(open(p)) for p in sys.argv[1:]]' \
         .claude-plugin/plugin.json .claude-plugin/marketplace.json templates/branch-ruleset.json \
-        hooks/hooks.json
+        hooks/hooks.json roles.json
 }
 step "manifests parse" manifests_parse
 

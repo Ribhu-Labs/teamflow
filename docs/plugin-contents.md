@@ -6,6 +6,7 @@
 | `archive/` | `code-reviewer.md`, retired from the pipeline (#258 D3), kept outside `agents/`, so not among the agents the plugin ships (not checked by loading the plugin) |
 | `skills/workflow/` | The pipeline rules every agent follows |
 | `hooks/` | The spawn hook (`hooks/check-spawn`, `hooks/hooks.json`): denies any spawn outside the spawn table, at every depth |
+| `roles.json` | The spawn table (which role may spawn which, bare role names), read by `hooks/check-spawn`; the hook blocks every teamflow spawn if it is missing or invalid |
 | `bin/tf` | Issues and PRs in either mode; `tf -h` lists every command |
 | `bin/teamflow-config` | Print the repository's effective configuration |
 | `templates/` | `gate.sh` and the PR template for every repository; `ci.yml` and `branch-ruleset.json` for GitHub mode |
