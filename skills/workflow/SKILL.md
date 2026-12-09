@@ -336,7 +336,10 @@ checkout`) is therefore run as `tf -C <worktree> <command>`: still one plain
 command, with no `cd` and no chaining. `-C` is like `git -C`: `tf` changes
 into `<worktree>` before it acts, and exits 2 with a message if the path
 does not exist or is not a directory. Configuration is still read from the
-main worktree.
+main worktree. A spawn with `isolation: worktree` starts in its own worktree,
+so its `tf` commands need no `-C`: observed in per-PR review rounds (review-lead's
+`tf pr checkout` without `-C` ran in its agent worktree and `git rev-parse
+HEAD` matched the pinned SHA), not tested on purpose.
 
 | | `local` (default) | `github` (adopted) |
 |---|---|---|

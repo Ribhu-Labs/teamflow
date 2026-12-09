@@ -79,7 +79,9 @@ another way: record that check as not verified and say what was refused
    for that SHA only. (The claim's own output does not give it: none locally,
    12 characters on GitHub.)
 3. **Check out.** `tf pr checkout <N>` in your own worktree (it refuses in the
-   main worktree; if it does, or exits 2, STOP and say so). `git rev-parse
+   main worktree; if it does, or exits 2, STOP and say so). Your spawn starts in
+   your own worktree, so no `-C` (workflow rules, Issues and PRs: `tf`,
+   *Working directory*). `git rev-parse
    HEAD` must equal the pinned SHA; if it does not, STOP: the head moved.
 4. **Gate.** `tf pr gate <N>`, with a Bash timeout above the wait of
    `TF_GATE_WAIT` (for example 600000 ms). Exit 1 is a red gate, a `blocker`
