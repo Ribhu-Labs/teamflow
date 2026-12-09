@@ -9,7 +9,9 @@ tool_input.subagent_type at every depth.
 """
 
 import json
+import shutil
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -30,9 +32,9 @@ EVERY_TYPE = {t for types in ALLOWED.values() for t in types} | {
 }
 
 
-def run(stdin):
+def run(stdin, hook=HOOK):
     """(exit code, stdout, stderr) of the hook for raw stdin text."""
-    p = subprocess.run([str(HOOK)], input=stdin, capture_output=True, text=True)
+    p = subprocess.run([str(hook)], input=stdin, capture_output=True, text=True)
     return p.returncode, p.stdout, p.stderr
 
 
@@ -161,6 +163,45 @@ class SpawnHook(unittest.TestCase):
         for name in ("Agent", "Task"):
             with self.subTest(tool=name):
                 self.assertRegex(name, f"^(?:{matcher})$")
+
+
+class SpawnTableFile(unittest.TestCase):
+    """The hook reads the table from roles.json next to hooks/, and blocks without it (#330)."""
+
+    def hook_with_table(self, table):
+        """Copy the hook under a temp root; write `table` (str, or None for no file) as roles.json."""
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        (root / "hooks").mkdir()
+        shutil.copy(HOOK, root / "hooks" / "check-spawn")
+        if table is not None:
+            (root / "roles.json").write_text(table)
+        return root / "hooks" / "check-spawn"
+
+    def event(self, caller, requested):
+        return json.dumps({"agent_type": f"teamflow:{caller}",
+                           "tool_input": {"subagent_type": f"teamflow:{requested}"}})
+
+    def test_the_hook_follows_the_file(self):
+        hook = self.hook_with_table(json.dumps({"manager": ["researcher"]}))
+        self.assertEqual(run(self.event("manager", "researcher"), hook), (0, "", ""))
+        code, out, _ = run(self.event("manager", "impl-lead"), hook)
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_a_missing_or_malformed_table_blocks_with_exit_2(self):
+        for label, table in (("missing", None), ("empty", ""), ("not json", "{"),
+                             ("not an object", "[]"), ("not lists", '{"manager": 1}')):
+            with self.subTest(table=label):
+                code, out, err = run(self.event("manager", "impl-lead"), self.hook_with_table(table))
+                self.assertEqual(code, 2)
+                self.assertEqual(out, "")
+                self.assertIn("check-spawn", err)
+
+    def test_a_missing_table_does_not_block_a_non_teamflow_caller(self):
+        # The table matters only for a teamflow caller; others keep getting no decision.
+        event = json.dumps({"agent_type": "other:agent", "tool_input": {"subagent_type": "x"}})
+        self.assertEqual(run(event, self.hook_with_table(None)), (0, "", ""))
 
 
 if __name__ == "__main__":

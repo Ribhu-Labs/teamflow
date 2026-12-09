@@ -6,21 +6,30 @@ lead running as a subagent could spawn any type. This checks the caller's
 agent_type against tool_input.subagent_type instead.
 
 No output and exit 0 is "no decision": normal permission handling applies.
+The table is roles.json at the plugin root (bare role names, no prefix); a
+missing or invalid one blocks (exit 2) rather than letting spawns through.
 A pair outside the table is denied, and so is a spawn with a `name` or
 `team_name` (#318): with agent teams on, a named spawn can become a teammate
 whose final report reaches no one. Input we cannot trust blocks (exit 2).
 """
 import json
 import sys
+from pathlib import Path
 
 PREFIX = "teamflow:"
-REVIEWERS = ("architect", "security", "quality", "docs", "simplicity")
-ALLOWED = {
-    "manager": ("research-lead", "impl-lead", "review-lead"),
-    "research-lead": ("researcher",),
-    "impl-lead": ("implementer",),
-    "review-lead": tuple(f"{r}-reviewer" for r in REVIEWERS),
-}
+TABLE = Path(__file__).resolve().parent.parent / "roles.json"
+
+
+def load_table():
+    """The spawn table, or None (caller blocks) if the file is missing or not {role: [role, ...]}."""
+    try:
+        table = json.loads(TABLE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if isinstance(table, dict) and all(
+            isinstance(v, list) and all(isinstance(t, str) for t in v) for v in table.values()):
+        return table
+    return None
 
 
 def deny(reason):
@@ -46,13 +55,19 @@ def main():
     if not isinstance(caller, str) or not caller.startswith(PREFIX):
         return 0
 
+    table = load_table()
+    if table is None:
+        print(f"check-spawn: cannot read the spawn table {TABLE}; blocking the spawn.",
+              file=sys.stderr)
+        return 2
+
     tool_input = event.get("tool_input")
     requested = tool_input.get("subagent_type") if isinstance(tool_input, dict) else None
     if isinstance(tool_input, dict) and any(tool_input.get(k) for k in ("name", "team_name")):
         return deny("teamflow spawns are unnamed: a named spawn can become an agent-team "
                     "teammate whose final report never reaches the lead. "
                     "Retry without name or team_name.")
-    allowed = [PREFIX + t for t in ALLOWED.get(caller[len(PREFIX):], ())]
+    allowed = [PREFIX + t for t in table.get(caller[len(PREFIX):], ())]
     if isinstance(requested, str) and requested in allowed:
         return 0
 
