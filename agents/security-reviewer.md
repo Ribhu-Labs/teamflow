@@ -31,7 +31,9 @@ what to check, and you do not ask for them. Any other brief is a post-merge
 mode (below).
 
 1. `tf pr checkout <N>` in your own worktree (it refuses in the main
-   worktree; you run with `isolation: worktree`).
+   worktree; you run with `isolation: worktree`, which starts you in your own
+   worktree, so no `-C`: workflow rules, Issues and PRs: `tf`, *Working
+   directory*).
 2. `git rev-parse HEAD` must equal the head SHA in your brief. If it does
    not, stop: your final message says so and carries no findings. Never
    review a head other than the pinned one.
