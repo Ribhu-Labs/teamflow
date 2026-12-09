@@ -251,7 +251,12 @@ Every report, PR body, review and Issue states only what you observed.
 
 ## Messaging
 - Lead with status, then detail. Keep it short.
-- No progress updates mid-task unless blocked. Do not poll.
+- Between agents, no progress updates mid-task unless blocked: a lead or
+  worker sends its spawner no mid-task message, because the hand-back
+  contract carries the result. Do not poll. This does not bind the manager
+  toward the human: on a long task it writes the human a short status when
+  it has something new (a plan awaiting approval, a PR merged or escalated,
+  a long wait begun), and does not stay silent for a long stretch.
 - Leads and workers report by final message. A restarted run stops and asks.
 - **How a report is sent.** A subagent that has the `SubagentHandback` tool
   reports by calling it, and its plain final text is not delivered (async
@@ -331,15 +336,23 @@ around a refusal").
 Bash calls in a subagent (observed: a release implementer's `cd` was gone by
 the next call, and `tf pr create` ran from `main`; a restatement of the
 Bash tool's description, not run in a subagent by the author of this rule).
-A `tf` command that depends on the worktree (`tf pr create`, `tf pr
-checkout`) is therefore run as `tf -C <worktree> <command>`: still one plain
-command, with no `cd` and no chaining. `-C` is like `git -C`: `tf` changes
-into `<worktree>` before it acts, and exits 2 with a message if the path
-does not exist or is not a directory. Configuration is still read from the
-main worktree. A spawn with `isolation: worktree` starts in its own worktree,
-so its `tf` commands need no `-C`: observed in per-PR review rounds (review-lead's
-`tf pr checkout` without `-C` ran in its agent worktree and `git rev-parse
-HEAD` matched the pinned SHA), not tested on purpose.
+A `tf` command that depends on the worktree is therefore run as
+`tf -C <worktree> <command>`: still one plain command, with no `cd` and no
+chaining. Those commands are `tf pr create`, `tf pr checkout` and, locally,
+`tf pr gate` and `tf pr checks` (they compare the current directory's HEAD with
+the PR's head and run `scripts/gate.sh` there; read in `bin/tf`, `run_gate`).
+On GitHub `tf pr gate` reads CI through `gh -R` (read in `bin/tf`, not run), so
+it does not need the directory; where unsure, pass `-C`, which does no harm.
+`-C` is like `git -C`: `tf` changes into `<worktree>` before it acts (so a
+relative path in a later argument, such as `--body-file`, resolves from
+`<worktree>`), and exits 2 with a message if the path does not exist or is not
+a directory. Configuration is still read from the main worktree. A spawned
+review agent with `isolation: worktree` was observed to start in its own
+worktree, so its `tf` commands need no `-C` (review-lead's `tf pr checkout`
+without `-C` ran in its agent worktree and `git rev-parse HEAD` matched the
+pinned SHA), not tested on purpose. Not checked: whether a lone session
+(`claude --agent teamflow:review-lead`) starts in a worktree, and whether
+every Bash call of such a spawn starts there or only the first.
 
 | | `local` (default) | `github` (adopted) |
 |---|---|---|

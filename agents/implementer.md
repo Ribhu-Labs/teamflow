@@ -19,11 +19,11 @@ list of files you own. You work within those bounds. You do not expand
 scope.
 
 ## Startup (non-negotiable first steps)
-1. Your working directory does not carry between Bash calls, so a `cd` does
-   not last. Reach your assigned worktree with `git -C <worktree-path>` for
-   git commands and `tf -C <worktree-path>` for `tf` commands (workflow,
-   "Issues and PRs: `tf`", *Working directory*), and use absolute paths
-   for files.
+1. A `cd` may not last from one Bash call to the next (workflow, "Issues and
+   PRs: `tf`", *Working directory*, has the observation and its limits).
+   Reach your assigned worktree with `git -C <worktree-path>` for git
+   commands and `tf -C <worktree-path>` for `tf` commands, and use absolute
+   paths for files.
 2. `git -C <worktree-path> branch --show-current` — confirm it is the branch
    in your brief
 3. `git -C <worktree-path> status` — confirm the worktree is clean before you
@@ -58,8 +58,9 @@ scope.
   trailer; `<type>` is the commit's own change.
 
 ## Completion
-1. Run `./scripts/gate.sh` in the worktree (`cd <worktree-path> && ./scripts/gate.sh`
-   in one call; that is not a `tf` command). Every check must pass. If it is red and you
+1. Run `<worktree-path>/scripts/gate.sh` as one plain call, by absolute path, with
+   no `cd` in front (the script changes to the repo root itself; that is not a
+   `tf` command). Every check must pass. If it is red and you
    cannot fix it within your owned files, commit what you have, do not open
    a PR, and stop and report the failing checks.
 2. `git -C <worktree-path> status`: only your owned files changed, and the tree is clean.

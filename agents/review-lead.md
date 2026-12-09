@@ -61,9 +61,9 @@ never run `tf pr claim`, `release`, `review` or `merge`). You record exactly
 one `tf pr review` per round, after all five specialists have reported. You
 are spawned fresh each round and a round is a full re-review. Run each
 `tf` command as its own plain Bash call, as the workflow skill's "Issues and
-PRs: `tf`", *Command form*, says. The working directory does not carry
-between Bash calls (*Working directory*, there); use `tf -C <path>` where a
-command depends on it.
+PRs: `tf`", *Command form*, says. For the working
+directory and `-C`, follow *Working directory*, there: it says which
+commands depend on it and what was observed.
 If a permission prompt, a hook or `tf` refuses an operation, do not do it
 another way: record that check as not verified and say what was refused
 (workflow rules, "Honesty").
@@ -79,10 +79,11 @@ another way: record that check as not verified and say what was refused
    for that SHA only. (The claim's own output does not give it: none locally,
    12 characters on GitHub.)
 3. **Check out.** `tf pr checkout <N>` in your own worktree (it refuses in the
-   main worktree; if it does, or exits 2, STOP and say so). Your spawn starts in
-   your own worktree, so no `-C` (workflow rules, Issues and PRs: `tf`,
-   *Working directory*). `git rev-parse
-   HEAD` must equal the pinned SHA; if it does not, STOP: the head moved.
+   main worktree; if it does, or exits 2, STOP and say so). You run with
+   `isolation: worktree`, so no `-C` (workflow rules, Issues and PRs: `tf`, *Working directory*: observed for
+   spawned review agents, not tested on purpose; not checked for a lone
+   session or for every Bash call). `git rev-parse HEAD` must equal the
+   pinned SHA; if it does not, STOP: the head moved.
 4. **Gate.** `tf pr gate <N>`, with a Bash timeout above the wait of
    `TF_GATE_WAIT` (for example 600000 ms). Exit 1 is a red gate, a `blocker`
    (list the output, and `tf pr checks <N>` for the failing check and the tail of
