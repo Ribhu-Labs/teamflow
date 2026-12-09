@@ -122,6 +122,16 @@ class QuotingCheck(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertTrue(self.flagged(line))
 
+    def test_a_missing_path_fails_and_is_named_even_when_another_path_has_an_unsafe_heredoc(self):
+        # grep exits 2 for a missing operand even after a match, which skipped `&& bad=1` (#331).
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "doc.md").write_text("cat <<EOF > body.md\n")
+            script = 'source <(sed -n "/^quoting_is_safe() {/,/^}/p" scripts/gate.sh); quoting_is_safe "$1" "$2"'
+            r = subprocess.run(["bash", "-c", script, "bash", d, str(Path(d) / "gone")],
+                               cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("gone", r.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -85,7 +85,11 @@ quoting_is_safe() {
     local command='(issue|pr)[[:space:]]+(create|comment|review)|^[[:space:]]*--'
     local unsafe='--body([[:space:]=]|$)|--title(=|[[:space:]]+)"'
     local heredoc='<<-?([A-Za-z_]|[[:space:]]+[A-Z_])'
-    local bad=0
+    local bad=0 p
+    # grep exits 2 on a missing operand even after a match, which would skip `&& bad=1` (#331).
+    for p in "$@"; do
+        [ -e "$p" ] || { echo "gate: quoting check: no such path: $p" >&2; bad=1; }
+    done
     grep -rnE -- "$command" "$@" | grep -E -- "$unsafe" && bad=1
     grep -rnE -- "$heredoc" "$@" && bad=1
     return "$bad"
