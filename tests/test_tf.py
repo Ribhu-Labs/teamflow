@@ -80,6 +80,25 @@ class LocalFlow(unittest.TestCase):
         self.assertNotIn("#2", self.ok("issue", "list"))
         self.refused("pr", "view", "1")  # an Issue is not a PR
 
+    def test_dash_c_runs_the_command_in_that_worktree(self):
+        git("worktree", "add", "-q", "-b", "feat/1-v2", str(self.impl), cwd=self.main)
+        (self.impl / "app.txt").write_text("v2\n")
+        git("commit", "-qam", "feat: v2", cwd=self.impl)
+        # run from the main worktree, where pr create refuses; -C points it at the branch worktree
+        self.assertIn("#1", self.ok("-C", str(self.impl), "pr", "create", "--title", "feat: v2",
+                                    "--body-file", str(self.body)))
+        self.assertIn("feat/1-v2", self.ok("pr", "view", "1"))
+
+    def test_dash_c_refuses_a_bad_path(self):
+        (self.main / "afile").write_text("x")
+        for bad in (str(self.main / "nope"), str(self.main / "afile"), ""):
+            result = self.tf("-C", bad, "mode")
+            self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+            self.assertIn("-C: not a directory", result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+        self.assertEqual(self.tf("-C").returncode, 2)  # a path is required
+        self.assertEqual(self.ok("-C", str(self.main), "mode").strip(), "local")
+
     def test_issue_edit_labels(self):
         self.ok("issue", "create", "--title", "Bug", "--body-file", str(self.body),
                 "--label", "needs-discussion", "--label", "severity:medium")
