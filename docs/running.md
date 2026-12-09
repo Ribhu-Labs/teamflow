@@ -140,8 +140,9 @@ from goal to merged PR is not verified.**
   Headless runs stop at the first worker `cd`; an interactive session gets
   past it. This records the implementer prompt as it was in those runs. Since
   PR #352 (read in `agents/implementer.md`, Startup) the prompt reaches its
-  worktree with `git -C` and `tf -C`, not a chained `cd`; it still runs the
-  gate as `cd <worktree-path> && ./scripts/gate.sh`. A headless run with the
+  worktree with `git -C` and `tf -C`, not a chained `cd`, and (read in
+  `agents/implementer.md`, Completion, since PR #361) it runs the gate as
+  `<worktree-path>/scripts/gate.sh`, one plain call. A headless run with the
   current prompt was not run.
 - **No stored state under `-p`.** `Write` of `.manager-state.json` was
   refused as "a sensitive file", even with `Write` in `--allowedTools`, and a
