@@ -14,6 +14,8 @@ import unittest
 from pathlib import Path
 
 TF = str(Path(__file__).resolve().parents[1] / "bin" / "tf")
+from fake_forgejo import TOKEN as FORGEJO_TOKEN, FakeForgejo, fresh as fresh_state
+
 FAKE_GH = str(Path(__file__).resolve().parent / "fake_gh.py")
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
 
@@ -1205,6 +1207,154 @@ class GitHubFlow(unittest.TestCase):
         result = self.tf("issue", "list", env={"FAKE_GH_LOGGED_OUT": "1"})
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertIn("not authenticated", result.stderr)
+
+
+class ForgejoFlow(unittest.TestCase):
+    """forgejo mode, with Forgejo played by tests/fake_forgejo.py (read from source, never a live server) and a bare repository."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        base = Path(self.tmp.name)
+        self.bare = base / "forge" / "me" / "repo.git"  # the slug tf parses from the remote's path
+        self.main, self.impl, self.rev = base / "main", base / "impl", base / "rev"
+        self.state = base / "forgejo-state.json"
+        self.fake = FakeForgejo(self.state, self.bare)
+        self.addCleanup(self.fake.stop)
+        self.env = {"TF_FORGEJO_TOKEN": FORGEJO_TOKEN, "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1",
+                    "TF_GATE_WAIT": "0", "TF_GATE_POLL": "0.01"}  # no waiting unless a test asks
+        self.bare.mkdir(parents=True)
+        git("init", "-q", "--bare", "-b", "main", cwd=self.bare)
+        self.main.mkdir()
+        git("init", "-q", "-b", "main", cwd=self.main)
+        self.config({"forge": "forgejo", "forgejo_url": self.fake.url})
+        (self.main / "app.txt").write_text("v1\n")
+        git("add", "-A", cwd=self.main)
+        git("commit", "-qm", "init", cwd=self.main)
+        git("remote", "add", "origin", str(self.bare), cwd=self.main)
+        git("push", "-q", "origin", "main", cwd=self.main)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def config(self, data):
+        (self.main / ".claude").mkdir(exist_ok=True)
+        (self.main / ".claude" / "teamflow.json").write_text(json.dumps(data))
+
+    def tf(self, *args, cwd=None, env=None):
+        return sh(TF, *args, cwd=cwd or self.main, env={**self.env, **(env or {})})
+
+    def ok(self, *args, cwd=None):
+        result = self.tf(*args, cwd=cwd)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result.stdout
+
+    def code(self, expected, *args, cwd=None, env=None):
+        result = self.tf(*args, cwd=cwd, env=env)
+        self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        return result.stderr
+
+    def fj_state(self):
+        return json.loads(self.state.read_text())
+
+    def set_state(self, **fields):
+        state = self.fake_state()
+        state.update(fields)
+        self.state.write_text(json.dumps(state))
+
+    def fake_state(self):
+        return json.loads(self.state.read_text()) if self.state.exists() else fresh_state()
+
+    def seed_labels(self, *names):
+        self.set_state(labels=self.fake_state()["labels"] + list(names))
+
+    def test_forgejo_is_a_known_forge_and_forgejo_url_a_known_key(self):
+        config = str(Path(TF).parent / "teamflow-config")
+        self.assertEqual(sh(config, "forge", cwd=self.main).stdout.strip(), "forgejo")
+        self.assertEqual(sh(config, "forgejo_url", cwd=self.main).stdout.strip(), self.fake.url)
+        self.config({})  # the default: no server named
+        self.assertEqual(sh(config, "forgejo_url", cwd=self.main).stdout.strip(), "")
+        self.config({"forge": "forgejo", "forgejo_url": 5})
+        self.assertIn("'forgejo_url' must be a string", sh(config, cwd=self.main).stderr)
+
+    def test_mode_prints_forgejo(self):
+        self.assertEqual(self.ok("mode").strip(), "forgejo")
+
+    def test_issue_lifecycle_in_the_output_formats_of_the_other_modes(self):
+        self.seed_labels("type:bug", "area:docs")
+        created = self.ok("issue", "create", "--title", "Bug", "--body", "It breaks.", "--label", "type:bug")
+        self.assertEqual(created.strip(), "https://forge.test/me/repo/issues/1")  # the URL, as github mode prints
+        self.ok("issue", "comment", "1", "--body", "Seen on main.")
+        view = self.ok("issue", "view", "1")
+        self.assertEqual(view, "#1 Bug\nstate: open\nlabels: type:bug\n\nIt breaks.\n\n--- comment 2026-01-01T00:00:00Z\nSeen on main.\n")
+        self.assertEqual(self.ok("issue", "list"), "#1\tBug\ttype:bug\n")
+        self.assertEqual(self.ok("issue", "list", "--label", "area:docs"), "")
+        self.ok("issue", "close", "1")
+        self.assertIn("state: closed", self.ok("issue", "view", "1"))
+        self.assertEqual(self.ok("issue", "list"), "")
+        self.assertIn("#99 does not exist", self.code(3, "issue", "view", "99"))
+
+    def test_issue_body_from_stdin_is_sent_verbatim(self):
+        body = "It doesn't `rm -rf /`, and $HOME stays literal.\n"
+        result = subprocess.run([TF, "issue", "create", "--title", "t", "--body-file", "-"], input=body, cwd=self.main, text=True,
+                                capture_output=True, env={**os.environ, **GIT_ENV, **self.env})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.fj_state()["issues"]["1"]["body"], body)
+
+    def test_issue_edit_adds_and_removes_labels_by_name_and_prints_what_is_left(self):
+        self.seed_labels("needs-discussion", "severity:medium", "severity:low", "a", "b")
+        self.ok("issue", "create", "--title", "Bug", "--body", "x", "--label", "needs-discussion", "--label", "severity:medium")
+        out = self.ok("issue", "edit", "1", "--remove-label", "needs-discussion", "--remove-label", "severity:medium",
+                      "--add-label", "severity:low")
+        self.assertEqual(out.strip(), "#1: labels: severity:low")
+        self.assertEqual(self.ok("issue", "edit", "1", "--add-label", "a", "--add-label", "severity:low", "--add-label", "a").strip(),
+                         "#1: labels: severity:low, a")  # no duplicate
+        self.assertEqual(self.ok("issue", "edit", "1", "--remove-label", "a", "--remove-label", "nope").strip(),
+                         "#1: labels: severity:low")  # a label the Issue lacks is not an error
+        deleted = [r["path"] for r in self.fj_state()["requests"] if r["method"] == "DELETE"]
+        self.assertIn("/api/v1/repos/me/repo/issues/1/labels/severity%3Amedium", deleted)  # the colon is encoded
+        self.assertEqual(self.ok("issue", "edit", "1", "--remove-label", "severity:low").strip(), "#1: labels: -")
+        self.assertIn("issue edit needs --add-label or --remove-label", self.code(2, "issue", "edit", "1"))
+        self.assertIn("invalid label", self.code(2, "issue", "edit", "1", "--add-label", "a,b"))
+        self.assertIn("#99 does not exist", self.code(3, "issue", "edit", "99", "--add-label", "a"))
+
+    def test_issue_list_is_or_over_labels_and_follows_every_page(self):
+        self.seed_labels("a", "b", "c")
+        for i, label in enumerate(["a", "b", "c", "a", "b", "c", "a"], 1):
+            self.ok("issue", "create", "--title", f"Issue {i}", "--body", "x", "--label", label)
+        self.set_state(max_items=2, requests=[])  # the server cuts every list into pages of two
+        listed = self.ok("issue", "list", "--label", "a", "--label", "b")
+        self.assertEqual([l.split("\t")[0] for l in listed.splitlines()], ["#1", "#2", "#4", "#5", "#7"])  # any label, not all
+        self.assertEqual(len(self.ok("issue", "list").splitlines()), 7)
+        pages = [r["path"] for r in self.fj_state()["requests"] if "/issues?" in r["path"]]
+        self.assertTrue(any("page=4" in p for p in pages), pages)  # seven Issues, two a page
+        self.assertFalse(any("labels=" in p for p in pages), pages)  # Forgejo's labels= is AND: tf filters itself
+
+    def test_a_missing_token_url_or_server_is_exit_2_naming_the_cause(self):
+        self.assertIn("TF_FORGEJO_TOKEN", self.code(2, "issue", "list", env={"TF_FORGEJO_TOKEN": ""}))
+        self.config({"forge": "forgejo"})
+        self.assertIn("forgejo_url", self.code(2, "issue", "list"))
+        self.config({"forge": "forgejo", "forgejo_url": "http://git.example.com"})
+        self.assertIn("cleartext", self.code(2, "issue", "list"))
+        self.assertEqual(self.fake_state()["requests"], [])  # nothing was sent, token included
+        self.config({"forge": "forgejo", "forgejo_url": "http://127.0.0.1:1"})  # nothing listens there
+        self.assertIn("cannot reach", self.code(2, "issue", "list"))
+        self.config({"forge": "forgejo", "forgejo_url": self.fake.url})
+        git("remote", "set-url", "origin", "nowhere", cwd=self.main)
+        self.assertIn("owner/repo", self.code(2, "issue", "list"))
+        git("remote", "set-url", "origin", str(self.bare), cwd=self.main)
+        self.assertIn("401", self.code(1, "issue", "list", env={"TF_FORGEJO_TOKEN": "wrong"}))  # a refused token is an error, not setup
+
+    def test_a_redirect_is_not_followed_so_the_token_goes_nowhere_else(self):
+        self.set_state(redirect=True)
+        self.assertIn("302", self.code(1, "issue", "list"))
+        self.assertEqual(len(self.fj_state()["requests"]), 1)
+
+    def test_the_slug_comes_from_the_remote_path_not_its_host(self):
+        git("remote", "set-url", "origin", "ssh://git@elsewhere.example:8022/me/repo.git", cwd=self.main)
+        self.assertEqual(self.ok("issue", "list"), "")  # the API is at forgejo_url; only me/repo is taken from the remote
+        git("remote", "set-url", "origin", "git@elsewhere.example:other/thing.git", cwd=self.main)
+        self.assertIn("500", self.code(1, "issue", "list"))  # the fake serves only me/repo: the slug was other/thing
 
 
 class Docstrings(unittest.TestCase):

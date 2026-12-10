@@ -27,6 +27,7 @@ def fail(message):
 DEFAULTS = {
     "forge": "local",
     "remote": "origin",
+    "forgejo_url": "",  # forgejo mode only: the server's base URL, tf appends /api/v1
     "base": "main",
     "tdd": "required",
     "teamflow_auto_approve": "low",
@@ -37,7 +38,7 @@ DEFAULTS = {
 }
 
 ALLOWED = {
-    "forge": {"local", "github"},
+    "forge": {"local", "github", "forgejo"},
     "tdd": {"required", "recommended"},
     "teamflow_auto_approve": {"low", "none"},
     "loop.exit_severity_threshold": {"high", "medium", "low", "none"},

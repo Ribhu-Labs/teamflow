@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""teamflow's one interface to Issues and PRs, local or on GitHub.
+"""teamflow's one interface to Issues and PRs, local, on GitHub or on Forgejo.
 
     tf [-C PATH] COMMAND ...                     # run COMMAND as if started in the directory PATH (like git -C), so a relative path in a later argument resolves from PATH; PATH must be an existing directory, else exit 2
     tf mode
-    tf setup [--forge local|github] [--remote R] [--apply]   # dry run without --apply; R defaults to the configured remote
+    tf setup [--forge local|github|forgejo] [--remote R] [--url U] [--apply]   # dry run without --apply; R defaults to the configured remote; U (the Forgejo server URL) is required with forgejo unless forgejo_url is configured
     tf issue create --title T (--body B | --body-file F) [--label L ...]   # F may be - for stdin
     tf issue list [--label L ...]                # open Issues carrying any label
     tf issue view N
@@ -47,6 +47,16 @@ The mode comes from `forge` in .claude/teamflow.json (see teamflow-config):
   and the verdict stays; `tf pr merge N` is then the fallback.
   If the repository adopted github but gh is missing, unauthenticated, or the
   remote is not GitHub, every command stops (exit 2): never a silent fallback.
+- forgejo: Issues and PRs live on a Forgejo server (REST API, stdlib urllib; no CLI). The server is
+  `forgejo_url` in .claude/teamflow.json (tf appends /api/v1), the token only the environment variable
+  TF_FORGEJO_TOKEN (sent as `Authorization: token`), the repository the owner/repo path of the configured
+  remote, whatever its host. TLS is verified with the default context (SSL_CERT_FILE and SSL_CERT_DIR are
+  honoured, there is no way to turn it off), and a plain http:// URL is refused unless the host is
+  loopback. A missing token or URL, an unreachable server or a remote without an owner/repo path stops
+  every command (exit 2): never a silent fallback. `tf pr merge` merges at once, pinned to the reviewed
+  head, and never queues an auto-merge; a refused or conflicting merge is exit 3. Everything tf assumes
+  of the Forgejo API was read from the v15.0.11 source and a v15.0.12 swagger, not run against a
+  server with a token (tests/fake_forgejo.py models the same reading).
 
 On GitHub, `tf pr gate` and an unenforced `tf pr merge` (no ruleset requiring
 both contexts) wait for pending CI checks, polling every TF_GATE_POLL seconds
@@ -84,9 +94,13 @@ import math
 import os
 import re
 import shutil
+import ssl
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -825,6 +839,134 @@ class GitHub:
             raise Refused(f"#{n} targets {pr['baseRefName']}, not {self.cfg['base']}: merge its dependency first")
 
 
+# -- Forgejo forge -----------------------------------------------------------
+
+LOOPBACK = {"localhost", "127.0.0.1", "::1"}
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None  # a redirect would carry the token to wherever it points: it becomes an HTTPError
+
+
+class Forgejo:
+    """Forgejo's REST API (/api/v1) over urllib. What it assumes of the API was read from the Forgejo v15.0.11
+    source and a v15.0.12 swagger; none of it was run against a server with a token. tests/fake_forgejo.py
+    models the same reading, so it is not evidence."""
+
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.remote = cfg["remote"]
+        url = (cfg["forgejo_url"] or "").rstrip("/")
+        if not url:
+            raise SetupError("forge is forgejo but forgejo_url is not set (.claude/teamflow.json)")
+        parts = urllib.parse.urlparse(url)
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            raise SetupError(f"forgejo_url {url!r} must be an https:// URL")
+        if parts.scheme == "http" and parts.hostname not in LOOPBACK:
+            raise SetupError(f"forgejo_url {url} is http: the token would travel in cleartext; use https://")
+        self.token = os.environ.get("TF_FORGEJO_TOKEN")
+        if not self.token:
+            raise SetupError("forge is forgejo but TF_FORGEJO_TOKEN is not set")
+        remote_url = git("remote", "get-url", self.remote, check=False)
+        match = re.search(r"[:/]([^/:\s]+)/([^/\s]+?)(?:\.git)?/?$", remote_url or "")  # the path only: its host is not the API's
+        if not match:
+            raise SetupError(f"forge is forgejo but remote '{self.remote}' ({remote_url or 'missing'}) has no owner/repo path")
+        self.api_url = url + "/api/v1"
+        self.repo = f"/repos/{match.group(1)}/{match.group(2)}"
+        self.opener = urllib.request.build_opener(NoRedirect, urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+
+    def call(self, method, path, body=None):
+        """(status, parsed JSON or the raw text, Link header) of one call. Only an unreachable server raises (SetupError)."""
+        request = urllib.request.Request(
+            self.api_url + path, method=method, data=None if body is None else json.dumps(body).encode(),
+            headers={"Authorization": f"token {self.token}", "Accept": "application/json",
+                     **({"Content-Type": "application/json"} if body is not None else {})})
+        try:
+            with self.opener.open(request, timeout=30) as r:
+                code, raw, link = r.status, r.read(), r.headers.get("Link", "")
+        except urllib.error.HTTPError as e:
+            code, raw, link = e.code, e.read(), e.headers.get("Link", "")
+        except (urllib.error.URLError, OSError) as e:
+            raise SetupError(f"cannot reach the Forgejo server {self.api_url}: {getattr(e, 'reason', e)}") from None
+        text = raw.decode("utf-8", "replace")
+        try:
+            return code, json.loads(text) if text.strip() else None, link
+        except ValueError:
+            return code, text, link
+
+    def fetch(self, method, path, body=None, missing=None):
+        """(JSON, Link) of a call that must succeed: 404 is Refused(`missing`) if given, any other failure or non-JSON a RuntimeError."""
+        code, data, link = self.call(method, path, body)
+        if code == 404 and missing:
+            raise Refused(missing)
+        if code >= 300 or isinstance(data, str):
+            detail = data.get("message") if isinstance(data, dict) else str(data)[:200]
+            raise RuntimeError(f"{method} {path} failed ({code}): {detail}")
+        return data, link
+
+    def pages(self, path):
+        """Every item of a paged list, following the Link header's rel="next" (the server caps `limit` at its max_response_items)."""
+        out, page = [], 1
+        while True:
+            items, link = self.fetch("GET", f"{path}{'&' if '?' in path else '?'}page={page}&limit=50")
+            if not isinstance(items, list):
+                raise RuntimeError(f"GET {path} did not answer with a list")
+            out += items
+            if 'rel="next"' not in link:
+                return out
+            page += 1
+
+    # issues
+
+    def issue(self, n):
+        return self.fetch("GET", f"{self.repo}/issues/{n}", missing=f"#{n} does not exist")[0]
+
+    def issue_create(self, title, body, labels):
+        made = self.fetch("POST", f"{self.repo}/issues", {"title": title, "body": body})[0]
+        try:  # labels at creation are ids only; the labels route takes names
+            if labels:
+                self.fetch("POST", f"{self.repo}/issues/{made['number']}/labels", {"labels": labels})
+        except RuntimeError as e:
+            raise RuntimeError(f"#{made['number']} was created but its labels were not added: {e}") from None
+        print(made.get("html_url") or f"#{made['number']}")
+
+    def issue_list(self, labels):
+        # Forgejo's labels= filter is AND, and drops an unknown name silently (read in the source): filter here, any label.
+        for i in self.pages(f"{self.repo}/issues?state=open&type=issues"):
+            names = [l["name"] for l in i["labels"]]
+            if not labels or set(labels) & set(names):
+                print(f"#{i['number']}\t{i['title']}\t{','.join(names)}")
+
+    def issue_view(self, n):
+        i = self.issue(n)
+        comments = self.pages(f"{self.repo}/issues/{n}/comments")
+        print(f"#{n} {i['title']}\nstate: {i['state']}\n"
+              f"labels: {', '.join(l['name'] for l in i['labels']) or '-'}\n\n{i['body']}")
+        for c in comments:
+            print(f"\n--- comment {c['created_at']}\n{c['body']}")
+
+    def issue_comment(self, n, body):
+        self.fetch("POST", f"{self.repo}/issues/{n}/comments", {"body": body}, missing=f"#{n} does not exist")
+        print(f"#{n}: commented")
+
+    def issue_edit(self, n, add, remove):
+        found = self.issue(n)
+        if found.get("pull_request") is not None:
+            raise Refused(f"#{n} is a PR, not an Issue")
+        have = [l["name"] for l in found["labels"]]
+        new = [l for l in dict.fromkeys(add) if l not in have]
+        if new:
+            self.fetch("POST", f"{self.repo}/issues/{n}/labels", {"labels": new})
+        for label in (l for l in remove if l in have):  # the route takes the name, its colon encoded
+            self.fetch("DELETE", f"{self.repo}/issues/{n}/labels/{urllib.parse.quote(label, safe='')}")
+        print(f"#{n}: labels: {', '.join(l['name'] for l in self.issue(n)['labels']) or '-'}")
+
+    def issue_close(self, n):
+        self.fetch("PATCH", f"{self.repo}/issues/{n}", {"state": "closed"}, missing=f"#{n} does not exist")
+        print(f"#{n}: closed")
+
+
 # -- setup -------------------------------------------------------------------
 
 LABELS = ["severity:high", "severity:medium", "severity:low", "needs-discussion",
@@ -990,7 +1132,7 @@ def edit_labels(a):
 
 def forge():
     cfg = config()
-    return GitHub(cfg) if cfg["forge"] == "github" else Local(cfg)
+    return {"github": GitHub, "forgejo": Forgejo}.get(cfg["forge"], Local)(cfg)
 
 
 def main():
@@ -1052,7 +1194,7 @@ def main():
             return setup(a.forge, a.remote, a.apply)
         f = forge()
         if a.noun == "mode":
-            print("github" if isinstance(f, GitHub) else "local")
+            print(f.cfg["forge"])
         elif a.noun == "issue":
             {"create": lambda: f.issue_create(check_title(a.title), body(a), check_labels(a.label)),
              "list": lambda: f.issue_list(a.label),
