@@ -27,7 +27,9 @@ or a push, retarget or close would meanwhile. "merge_reply" ({"code", "message"}
 "block_outdated" makes a merge of a head behind its base a 405. "retarget_children" (default true) is the server
 setting RETARGET_CHILDREN_ON_MERGE, which acts only when the merge sends delete_branch_after_merge. "read_fault" maps
 "pr", "status" or "compare" to {"after": n, "mode": "error" | "garbage"}: that read succeeds n times, then fails
-with a 502 or answers text that is not JSON. "remote_files" lists the paths the contents API finds.
+with a 502 or answers text that is not JSON. "remote_files" lists the paths the contents API finds on the default branch. "protections" are the branch protection rules
+(POST stores the body as sent); "protections_forbidden" answers every protection call with a 403, as a token without
+admin rights would get (read in the source, not run). POST /labels without a `color` is a 422, as the swagger's `required` says.
 """
 
 import json
@@ -124,6 +126,27 @@ def routes(state, method, path, query, body, fake):
 
     if state.get("redirect"):  # "redirect": every call answers 302 to the same route, as a moved server might
         raise Reply(302, None, {"Location": base_url + path + "?again=1"})
+    if method == "GET" and path == API:
+        raise Reply(200, {"full_name": REPO, "default_branch": "main"})
+    if (m := match("GET", "/labels")) is not None:
+        items, link = paged(state, query, [{"name": l} for l in state["labels"]], base_url + path)
+        raise Reply(200, items, link)
+    if (m := match("POST", "/labels")) is not None:
+        if not body.get("color"):
+            raise Reply(422, {"message": "Color: Required"})
+        state["labels"].append(body["name"])
+        raise Reply(201, {"name": body["name"]})
+    if (m := match("GET", "/contents/(.+)")) is not None:
+        if m[0] not in state.get("remote_files", []):
+            raise Reply(404, {"message": "not found"})
+        raise Reply(200, {"path": m[0]})
+    if (m := match("GET", "/branch_protections")) is not None or (m := match("POST", "/branch_protections")) is not None:
+        if state.get("protections_forbidden"):
+            raise Reply(403, {"message": "user should be an owner or a collaborator with admin write of a repository"})
+        if method == "POST":
+            state.setdefault("protections", []).append(body)
+            raise Reply(201, body)
+        raise Reply(200, state.get("protections", []))
     if (m := match("GET", "/issues")) is not None:
         want = [i for i in query.get("labels", [""])[0].split(",") if i]  # AND, as Forgejo's labels= is
         items = [issue_json(state, n) for n, i in state["issues"].items()

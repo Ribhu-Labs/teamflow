@@ -1241,10 +1241,11 @@ class Forgejo:
 LABELS = ["severity:high", "severity:medium", "severity:low", "needs-discussion",
           "area:architecture", "area:security", "area:quality", "area:docs", "area:simplicity",
           "area:research", "type:feature", "type:bug", "type:task"]
+LABEL_COLOR = "#ededed"  # the Forgejo create-label call requires a color
 IGNORES = [".manager-state.json", ".claude/worktrees/", ".env"]
 
 
-def setup(forge_name, remote, apply):
+def setup(forge_name, remote, apply, url=None):
     """Apply what a plugin cannot: dry run unless `apply`; never overwrites, never commits.
 
     Runs in whichever worktree it is started in, so the setup files can be
@@ -1265,7 +1266,17 @@ def setup(forge_name, remote, apply):
     config = root / ".claude" / "teamflow.json"
     configured = load_json(config) if config.is_file() else {}
     remote = remote or configured.get("remote", "origin")  # an explicit --remote wins over the file
+    if url and forge_name != "forgejo":
+        raise SetupError("--url is for --forge forgejo")
     hub = GitHub({"remote": remote}) if forge_name == "github" else None  # check gh and remote before writing
+    fj = None
+    if forge_name == "forgejo":  # the token, the URL, the remote and the server, all before writing
+        url = url or configured.get("forgejo_url")
+        if not url:
+            raise SetupError("--forge forgejo needs --url, the server's base URL")
+        base = configured.get("base", "main")
+        fj = Forgejo({"remote": remote, "forgejo_url": url, "base": base})
+        fj.fetch("GET", fj.repo)
 
     def do(message, action):
         print(f"{'' if apply else 'would '}{message}")
@@ -1279,6 +1290,8 @@ def setup(forge_name, remote, apply):
     copies = [("gate.sh", "scripts/gate.sh"), ("pull_request_template.md", ".github/pull_request_template.md")]
     if forge_name == "github":
         copies.append(("ci.yml", ".github/workflows/gate.yml"))
+    if forge_name == "forgejo":
+        copies.append(("forgejo-ci.yml", ".forgejo/workflows/gate.yml"))
     for source, target in copies:
         if (root / target).exists():
             print(f"ok: {target} exists, left alone")
@@ -1300,7 +1313,7 @@ def setup(forge_name, remote, apply):
     else:
         print("ok: .gitignore covers teamflow's runtime files")
 
-    wanted = {"forge": forge_name, **({"remote": remote} if forge_name == "github" else {})}
+    wanted = {"forge": forge_name, **({"remote": remote} if forge_name != "local" else {}), **({"forgejo_url": url} if fj else {})}
     if config.is_file():
         existing = configured.get("forge", "local")
         print(f"ok: .claude/teamflow.json exists" + ("" if existing == forge_name else
@@ -1339,6 +1352,37 @@ def setup(forge_name, remote, apply):
             do(f"create ruleset '{ruleset}'",
                lambda: hub.api("--method", "POST", f"repos/{hub.slug}/rulesets",
                                "--input", str(TEMPLATES / "branch-ruleset.json")))
+
+    if fj:
+        have = {l["name"] for l in fj.pages(f"{fj.repo}/labels")}
+        for label in (l for l in LABELS if l not in have):
+            do(f"create label {label}", lambda label=label: fj.fetch("POST", f"{fj.repo}/labels", {"name": label, "color": LABEL_COLOR}))
+        rule = load_json(TEMPLATES / "forgejo-branch-protection.json")
+        workflow = ".forgejo/workflows/gate.yml"
+
+        def unenforced(code, data):
+            print(f"note: branch protection unavailable ({code}: {data.get('message') if isinstance(data, dict) else data}); "
+                  "forgejo mode will run unenforced, with tf checking the gate and verdict itself")
+
+        def protect():
+            code, data, _ = fj.call("POST", f"{fj.repo}/branch_protections", {**rule, "rule_name": base})
+            if code in (401, 403):
+                unenforced(code, data)
+            elif code >= 300:
+                raise RuntimeError(f"creating the branch protection failed ({code}): {data}")
+        code, data, _ = fj.call("GET", f"{fj.repo}/branch_protections")
+        if code in (401, 403):
+            unenforced(code, data)
+        elif code != 200 or not isinstance(data, list):
+            raise RuntimeError(f"listing branch protections failed ({code}): {data}")
+        elif any(r.get("rule_name") == base for r in data):
+            print(f"ok: branch protection for '{base}' exists")
+        elif fj.call("GET", f"{fj.repo}/contents/{workflow}")[0] != 200:
+            # Created before the gate workflow is on the default branch, the protection would block the PR that adds it.
+            print(f"later: branch protection for '{base}' waits until {workflow} is on the default branch; "
+                  "run tf setup --forge forgejo --apply again after the setup PR merges")
+        else:
+            do(f"create branch protection for '{base}'", protect)
 
     if apply:
         print("next: fill in scripts/gate.sh, then commit these files and merge them to the base branch")
@@ -1410,7 +1454,8 @@ def main():
     sub = p.add_subparsers(dest="noun", required=True)
     sub.add_parser("mode")
     s = sub.add_parser("setup")
-    s.add_argument("--forge", choices=["local", "github"], default="local")
+    s.add_argument("--forge", choices=["local", "github", "forgejo"], default="local")
+    s.add_argument("--url")  # forgejo: the server's base URL; default: forgejo_url in .claude/teamflow.json
     s.add_argument("--remote")  # default: the remote in .claude/teamflow.json, else origin
     s.add_argument("--apply", action="store_true")
 
@@ -1460,7 +1505,7 @@ def main():
                 raise SetupError(f"-C: not a directory: {a.chdir!r}")
             os.chdir(a.chdir)
         if a.noun == "setup":
-            return setup(a.forge, a.remote, a.apply)
+            return setup(a.forge, a.remote, a.apply, a.url)
         f = forge()
         if a.noun == "mode":
             print(f.cfg["forge"])
