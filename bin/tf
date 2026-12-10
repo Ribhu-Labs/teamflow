@@ -89,6 +89,7 @@ that is claimed, and one with an APPROVE for its current head.) Exit 3 is a STOP
 
 import argparse
 import datetime
+import fnmatch
 import json
 import math
 import os
@@ -842,6 +843,13 @@ class GitHub:
 # -- Forgejo forge -----------------------------------------------------------
 
 LOOPBACK = {"localhost", "127.0.0.1", "::1"}
+FORGEJO_GATE = "gate / gate (pull_request)"  # `<workflow name> / <job name> (<event>)` of templates/forgejo-ci.yml (read in the source)
+BUCKET = {"success": "pass", "pending": "pending"}  # failure, error, warning and anything else is a fail
+RANK = {"pass": 0, "pending": 1, "fail": 2}
+
+
+def has_gate(checks):
+    return any(c["name"] == FORGEJO_GATE and not c["missing"] for c in checks)
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -905,11 +913,13 @@ class Forgejo:
             raise RuntimeError(f"{method} {path} failed ({code}): {detail}")
         return data, link
 
-    def pages(self, path):
-        """Every item of a paged list, following the Link header's rel="next" (the server caps `limit` at its max_response_items)."""
+    def pages(self, path, key=None):
+        """Every item of a paged list (under `key` if the answer is an object), following the Link header's rel="next"
+        (the server caps `limit` at its max_response_items)."""
         out, page = [], 1
         while True:
             items, link = self.fetch("GET", f"{path}{'&' if '?' in path else '?'}page={page}&limit=50")
+            items = items[key] if key and isinstance(items, dict) else items
             if not isinstance(items, list):
                 raise RuntimeError(f"GET {path} did not answer with a list")
             out += items
@@ -965,6 +975,265 @@ class Forgejo:
     def issue_close(self, n):
         self.fetch("PATCH", f"{self.repo}/issues/{n}", {"state": "closed"}, missing=f"#{n} does not exist")
         print(f"#{n}: closed")
+
+    # PRs
+
+    def read(self, what, call, *args, pick=lambda data: data):
+        """A read of PR state. A failed call, non-JSON or an unexpected shape is Unreadable (exit 3), never exit 1."""
+        try:
+            return pick(call(*args))
+        except (RuntimeError, ValueError, KeyError, TypeError) as e:
+            raise Unreadable(f"could not read {what}: {e}") from None
+
+    def pr(self, n):
+        """The PR, normalised: sha and branch of the head (`head.label`: `head.ref` is refs/pull/N/head), base, and state
+        open, closed or merged (a merged PR is state closed with merged true)."""
+        return self.read(f"#{n}", self.fetch, "GET", f"{self.repo}/pulls/{n}", None, f"#{n} does not exist", pick=lambda r: {
+            "sha": r[0]["head"]["sha"], "branch": r[0]["head"]["label"], "base": r[0]["base"]["ref"], "title": r[0]["title"],
+            "body": r[0]["body"] or "", "mergeable": r[0]["mergeable"], "state": "merged" if r[0]["merged"] else r[0]["state"]})
+
+    def statuses(self, sha):
+        """The latest status of each context of a head: dicts with context, status (not `state`: the key the Forgejo struct has),
+        description and target_url."""
+        return self.read(f"the statuses of {sha[:12]}", self.pages, f"{self.repo}/commits/{sha}/status", "statuses",
+                         pick=lambda items: [{"context": s["context"], "status": s["status"], "description": s["description"],
+                                              "target_url": s.get("target_url") or ""} for s in items])
+
+    def review_status(self, sha):
+        return [s for s in self.statuses(sha) if s["context"] == STATUS]
+
+    def set_status(self, sha, state, description):
+        self.fetch("POST", f"{self.repo}/statuses/{sha}", {"state": state, "context": STATUS, "description": description})
+
+    def behind(self, pr):
+        """Whether the base has commits the head lacks (the compare route; its answer was read in the swagger, not run)."""
+        return self.read("the comparison", self.fetch, "GET", f"{self.repo}/compare/{pr['sha']}...{urllib.parse.quote(pr['base'], safe='/')}",
+                         pick=lambda r: r[0]["total_commits"] > 0)
+
+    def pr_create(self, title, body, base):
+        branch = check_publishable(base)
+        check_body(body)
+        git("push", "--quiet", "-u", self.remote, branch)
+        made = self.fetch("POST", f"{self.repo}/pulls", {"head": branch, "base": base, "title": title, "body": body})[0]
+        print(made.get("html_url") or f"#{made['number']}")
+
+    def pr_edit(self, n, title, body):
+        pr = self.pr(n)
+        latest = self.review_status(pr["sha"])
+        state = latest[0]["status"] if latest else None
+        refuse_edit(n, pr["state"], state == "pending", state == "success")
+        self.fetch("PATCH", f"{self.repo}/pulls/{n}", {k: v for k, v in (("title", title), ("body", body)) if v is not None})
+        print(edited(n, title, body))
+
+    def pr_list(self, state="open"):
+        # the list filter knows open, closed and all; a merged PR is a closed one with merged true
+        asked = {"open": "open", "closed": "closed", "merged": "closed", "all": "all"}[state]
+        for p in self.pages(f"{self.repo}/pulls?state={asked}"):
+            shown = "merged" if p["merged"] else p["state"]
+            if state in ("all", shown):
+                print(f"#{p['number']}\t{p['title']}\t{p['head']['label']} -> {p['base']['ref']}" + ("" if state == "open" else f"\t{shown}"))
+
+    def pr_comments(self, n):
+        comments = self.read(f"#{n}'s comments", self.pages, f"{self.repo}/issues/{n}/comments")
+        reviews = self.read(f"#{n}'s reviews", self.pages, f"{self.repo}/pulls/{n}/reviews")
+        items = [(c["created_at"], c["user"]["login"], "comment", c["body"]) for c in comments] + \
+                [(v["submitted_at"], v["user"]["login"], f"review: {v['state']}", v["body"]) for v in reviews if v["body"]]
+        for at, author, kind, text in sorted(items, key=lambda i: i[0]):
+            print(f"--- {at} {author} ({kind})\n{text}")
+
+    def checks(self, sha, base):
+        """The checks that gate a head: [{name, bucket pass|pending|fail, link, missing}]. There is no checks endpoint, so they come from
+        the statuses. The required ones are the base branch's `status_check_contexts` (glob patterns, matched here the way the server
+        does: the worst matching state wins, and a pattern no status matches is pending), then `gate / gate (pull_request)` if it
+        has a status. Our own `teamflow/code-review` status is never one of them. Read from the source, not run."""
+        have = [s for s in self.statuses(sha) if s["context"] != STATUS]
+        patterns = self.read(f"the protection of {base}", self.fetch, "GET", f"{self.repo}/branches/{urllib.parse.quote(base, safe='/')}",
+                             pick=lambda r: [p for p in r[0]["status_check_contexts"] if p != STATUS] if r[0]["enable_status_check"] else [])
+        patterns = list(dict.fromkeys(patterns))
+        if FORGEJO_GATE not in patterns and any(s["context"] == FORGEJO_GATE for s in have):
+            patterns.append(FORGEJO_GATE)
+
+        def worst(pattern):
+            # shortcut: fnmatch for the server's gobwas glob, equal for * ? and [..] but not for {a,b} alternation; upgrade if a protection uses it
+            hits = [s for s in have if fnmatch.fnmatchcase(s["context"], pattern)]
+            if not hits:
+                return {"name": pattern, "bucket": "pending", "link": "", "missing": True}
+            bucket, link = max(((BUCKET.get(s["status"], "fail"), s["target_url"]) for s in hits), key=lambda b: RANK[b[0]])
+            return {"name": pattern, "bucket": bucket, "link": link, "missing": False}
+        return [worst(p) for p in patterns]
+
+    def polls(self, sha, base):
+        """Yield (checks, error) once per poll of a head's gating checks until one TF_GATE_WAIT deadline; the caller stops
+        the loop when it has what it needs. A failed read is retried and ends as `error` if it never clears."""
+        wait, poll = gate_timing()
+        deadline, announced = time.monotonic() + wait, False
+        while True:
+            error = None
+            try:
+                checks = self.checks(sha, base)
+            except Unreadable as e:
+                checks, error = [], e
+            yield checks, error
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return
+            if not announced and pending_names(checks):
+                print(f"waiting for: {', '.join(pending_names(checks))}", flush=True)
+                announced = True
+            time.sleep(min(poll, left))
+
+    def judge(self, n, sha, checks, error):
+        """Exit by the state polls() ended on: unreadable CI 3, no gate status 2, still pending 3, a red check 1."""
+        wait = gate_timing()[0]
+        if error:
+            raise Refused(f"could not read CI within {wait:g}s: {error}")
+        if not has_gate(checks):
+            raise SetupError(f"#{n} has no `{FORGEJO_GATE}` status; add templates/forgejo-ci.yml as .forgejo/workflows/gate.yml")
+        for c in checks:
+            print(f"{c['name']}: {c['bucket']}")
+        if pending_names(checks):
+            print(f"head: {sha}")
+            raise Refused(f"CI did not finish within {wait:g}s; still running: {', '.join(pending_names(checks))}")
+        if any(c["bucket"] != "pass" for c in checks):
+            sys.exit(1)
+
+    def settle(self, n, pr):
+        for checks, error in self.polls(pr["sha"], pr["base"]):
+            if has_gate(checks) and not pending_names(checks):  # a missing gate status is retried until the deadline
+                break
+        self.judge(n, pr["sha"], checks, error)
+
+    def pr_gate(self, n):
+        """The required checks and the gate status must all have passed."""
+        self.settle(n, self.pr(n))
+
+    def pr_checks(self, n):
+        """Read-only: each check and, for a red one, its link. Forgejo 15 has no API for an Actions job's log that was found (unverified), so none is printed."""
+        pr = self.pr(n)
+        checks = self.checks(pr["sha"], pr["base"])
+        if not has_gate(checks):
+            print(f"{GATE}: missing (#{n} has no `{FORGEJO_GATE}` status)")
+        for c in checks:
+            print(f"{c['name']}: {c['bucket']}")
+            if c["bucket"] == "fail":
+                print(f"  link: {c['link'] or '-'}\n  failed-step log: not available (no Forgejo API for it was found)")
+
+    def pr_view(self, n):
+        pr = self.pr(n)
+        latest = self.review_status(pr["sha"])
+        review = f"{latest[0]['status']} ({latest[0]['description']})" if latest else "none"
+        files = self.read(f"#{n}'s files", self.pages, f"{self.repo}/pulls/{n}/files", pick=lambda items: [f["filename"] for f in items])
+        merge_state = "unknown" if pr["state"] != "open" else "behind" if self.behind(pr) else "clean" if pr["mergeable"] else "blocked"
+        print(f"#{n} {pr['title']}\nstate: {pr['state']}\nbranch: {pr['branch']} -> {pr['base']}\n"
+              f"head: {pr['sha']}\n{STATUS}: {review}\nmerge state: {merge_state}\n"
+              f"files: {', '.join(files) or '-'}\n\n{pr['body']}")
+
+    def pr_checkout(self, n):
+        pr = self.pr(n)
+        main_tree = worktrees()[0][0]
+        if git("rev-parse", "--show-toplevel") == main_tree:
+            raise Refused(f"refusing to run in the main worktree ({main_tree}); reviews run in their own")
+        git("fetch", "--quiet", self.remote, pr["branch"])
+        if git("rev-parse", "FETCH_HEAD") != pr["sha"]:
+            raise Refused(f"#{n}'s head moved while fetching; run tf pr checkout {n} again")
+        git("checkout", "--quiet", "--detach", pr["sha"])
+        print(f"tf: detached at {pr['sha'][:12]} ({pr['branch']})")
+        copy_env(main_tree)
+
+    def pr_diff(self, n, paths):
+        pr = self.pr(n)
+        git("fetch", "--quiet", self.remote, pr["base"])
+        if git("cat-file", "-t", pr["sha"], check=False) != "commit":
+            raise Refused(f"#{n}'s head is not in this clone; run tf pr checkout {n} first")
+        print(git("diff", f"FETCH_HEAD...{pr['sha']}", "--", *paths))
+
+    def pr_claim(self, n):
+        # ponytail: check-then-set, so two claims in the same instant can both win; only the lead that owns a PR claims it.
+        sha = self.pr(n)["sha"]
+        latest = self.review_status(sha)
+        if latest and latest[0]["status"] == "pending":
+            raise Refused(f"#{n} is already claimed by another reviewer")
+        self.set_status(sha, "pending", "review in progress")
+        print(f"#{n}: claimed at {sha[:12]}")
+
+    def pr_release(self, n):
+        sha = self.pr(n)["sha"]
+        latest = self.review_status(sha)
+        if latest and latest[0]["status"] == "pending":
+            self.set_status(sha, "error", "review abandoned without a verdict")
+        print(f"#{n}: released")
+
+    def approved(self, n, pr):
+        latest = self.review_status(pr["sha"])
+        if not latest or latest[0]["status"] != "success":
+            raise Refused(f"#{n} has no APPROVE for its current head {pr['sha'][:12]}")
+
+    def targets_base(self, n, pr):
+        if pr["base"] != self.cfg["base"]:
+            raise Refused(f"#{n} targets {pr['base']}, not {self.cfg['base']}: merge its dependency first")
+
+    def pr_review(self, n, verdict, sha, body):
+        pr = self.pr(n)
+        if pr["sha"] != sha:
+            raise Refused(f"#{n}'s head moved since {sha[:12]}; review the new head")
+        # The PR's author cannot approve or reject its own PR (422) and every agent shares one login: a COMMENT review, and the status.
+        self.fetch("POST", f"{self.repo}/pulls/{n}/reviews", {"event": "COMMENT", "body": body, "commit_id": sha})
+        self.set_status(sha, "success" if verdict == "APPROVE" else "failure", f"{verdict} by teamflow:review-lead")
+        print(f"#{n}: {verdict} recorded at {sha[:12]}")
+        if verdict == "APPROVE":
+            print(f"#{n} targets {pr['base']}, not {self.cfg['base']}: merge its dependency first" if pr["base"] != self.cfg["base"]
+                  else f"#{n}: forgejo mode never queues a merge; run tf pr merge {n}")
+
+    def pr_merge(self, n):
+        """Merges at once, pinned to the reviewed head. It never queues an auto-merge (`merge_when_checks_succeed`): that
+        stores no head SHA and survives a push (read in the source), so it could land a head nobody reviewed."""
+        pr = self.pr(n)
+        self.targets_base(n, pr)
+        self.approved(n, pr)
+        self.settle(n, pr)
+        # the wait may have outlived what was checked above: the server pins the head, tf rechecks the rest
+        now = self.pr(n)
+        if now["sha"] != pr["sha"]:
+            raise Refused(f"#{n}'s head moved from {pr['sha'][:12]} to {now['sha'][:12]} during the wait; review the new head")
+        if now["state"] != "open":
+            raise Refused(f"#{n} is not open any more ({now['state']})")
+        self.targets_base(n, now)
+        self.approved(n, now)
+        children = self.read("the open PRs", self.pages, f"{self.repo}/pulls?state=open",
+                             pick=lambda items: [p["number"] for p in items if p["base"]["ref"] == pr["branch"]])
+        code, data, _ = self.call("POST", f"{self.repo}/pulls/{n}/merge", {
+            "Do": "merge", "head_commit_id": pr["sha"], "delete_branch_after_merge": True,  # the delete is what retargets stacked PRs
+            "MergeTitleField": f"Merge {pr['branch']}: {pr['title']}",
+            "MergeMessageField": "\n".join([*(f"Closes #{i}" for i in closes(pr["body"])), "Reviewed-by: teamflow:review-lead"])})
+        reason = data.get("message") if isinstance(data, dict) else str(data)[:200]
+        if code == 201:
+            raise RuntimeError(f"#{n}: the server queued an auto-merge, which tf never asks for; cancel it on the server and report this")
+        if code == 405:
+            if "behind" in str(reason).lower() or self.behind_quietly(now):
+                raise Refused(f"#{n} is behind {pr['base']} and was not merged ({reason}); the implementer must merge {pr['base']} into the branch")
+            raise Refused(f"#{n} was not merged: {reason}")
+        if code == 409:
+            raise Refused(f"#{n} was not merged: {reason} (the head moved or conflicts with {pr['base']})")
+        if code != 200:
+            raise RuntimeError(f"merging #{n} failed ({code}): {reason}")
+        print(f"#{n}: merged")
+        for m in children:  # the server retargets them when it deletes the branch, unless an administrator turned that off
+            try:
+                moved = self.pr(m)["base"]
+            except Refused as e:
+                print(f"warning: could not check #{m} after the merge: {e}", file=sys.stderr)
+                continue
+            if moved == pr["branch"]:
+                print(f"warning: #{m} still targets {pr['branch']}, which was merged; retarget it to {pr['base']} (RETARGET_CHILDREN_ON_MERGE may be off)",
+                      file=sys.stderr)
+            else:
+                print(f"#{m}: retargeted to {moved}")
+
+    def behind_quietly(self, pr):
+        try:
+            return self.behind(pr)
+        except Refused:
+            return False
 
 
 # -- setup -------------------------------------------------------------------

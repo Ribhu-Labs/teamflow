@@ -1356,6 +1356,362 @@ class ForgejoFlow(unittest.TestCase):
         git("remote", "set-url", "origin", "git@elsewhere.example:other/thing.git", cwd=self.main)
         self.assertIn("500", self.code(1, "issue", "list"))  # the fake serves only me/repo: the slug was other/thing
 
+    # -- tf pr (#178) --------------------------------------------------------------------------------------------
+
+    GATE_CONTEXT = "gate / gate (pull_request)"
+
+    def open_pr(self):
+        self.ok("issue", "create", "--title", "Ship v2", "--body", "Make it v2.")
+        git("worktree", "add", "-q", "-b", "feat/1-v2", str(self.impl), cwd=self.main)
+        (self.impl / "app.txt").write_text("v2\n")
+        git("commit", "-qam", "feat: v2", cwd=self.impl)
+        self.ok("pr", "create", "--title", "feat: v2", "--body", "Closes #1", cwd=self.impl)  # PR #2, pushes the branch
+        git("worktree", "add", "-q", "--detach", str(self.rev), cwd=self.main)
+        self.ok("pr", "checkout", "2", cwd=self.rev)
+        return git("rev-parse", "HEAD", cwd=self.rev)
+
+    def post_status(self, sha, context, status):
+        state = self.fake_state()
+        have = state["statuses"].setdefault(sha, [])
+        have.append({"context": context, "status": status, "description": "", "target_url": "https://ci.test/run/1", "index": len(have) + 1})
+        self.state.write_text(json.dumps(state))
+
+    def set_gate_seq(self, sha, states):
+        self.set_state(gate_seq={**self.fake_state().get("gate_seq", {}), sha: states})
+
+    def review(self, head, verdict="APPROVE", body="ok"):
+        return self.tf("pr", "review", "2", "--verdict", verdict, "--sha", head, "--body", body, cwd=self.rev)
+
+    def merge_posts(self):
+        return [r for r in self.fj_state()["requests"] if r["method"] == "POST" and r["path"].endswith("/merge")]
+
+    def approved_pr(self):
+        head = self.open_pr()
+        self.post_status(head, self.GATE_CONTEXT, "success")
+        self.assertEqual(self.review(head).returncode, 0)
+        return head
+
+    def test_pr_create_list_view_and_checkout(self):
+        head = self.open_pr()
+        self.assertEqual(self.ok("pr", "list"), "#2\tfeat: v2\tfeat/1-v2 -> main\n")
+        self.assertEqual(self.ok("pr", "view", "2"), f"#2 feat: v2\nstate: open\nbranch: feat/1-v2 -> main\nhead: {head}\n"
+                         "teamflow/code-review: none\nmerge state: clean\nfiles: app.txt\n\nCloses #1\n")
+        self.assertEqual(git("rev-parse", "HEAD", cwd=self.rev), head)  # checkout detached the head
+        self.assertEqual(self.fake_state()["prs"]["2"]["head"], "feat/1-v2")  # the branch name, not refs/pull/2/head
+        self.code(3, "pr", "checkout", "2")  # never in the main worktree
+        self.assertIn("#2 is a PR, not an Issue", self.code(3, "issue", "edit", "2", "--add-label", "x"))
+        self.assertEqual(git("status", "--porcelain", cwd=self.impl), "")
+
+    def test_pr_create_refuses_what_the_other_modes_refuse(self):
+        self.open_pr()
+        (self.impl / "app.txt").write_text("v3\n")
+        self.code(3, "pr", "create", "--title", "t", "--body", "b", cwd=self.impl)  # dirty
+        self.code(3, "pr", "create", "--title", "t", "--body", "b")  # from the base branch
+        self.assertEqual(len(self.fake_state()["prs"]), 1)
+
+    def test_pr_view_merge_state_is_behind_blocked_or_clean(self):
+        self.open_pr()
+        state = self.fake_state()
+        state["prs"]["2"]["mergeable"] = False
+        self.state.write_text(json.dumps(state))
+        self.assertIn("merge state: blocked", self.ok("pr", "view", "2"))
+        (self.main / "late.txt").write_text("x\n")  # the base moves on
+        git("add", "late.txt", cwd=self.main)
+        git("commit", "-qm", "chore: late", cwd=self.main)
+        git("push", "-q", "origin", "main", cwd=self.main)
+        self.assertIn("merge state: behind", self.ok("pr", "view", "2"))
+
+    def test_pr_list_states_and_pr_comments(self):
+        self.open_pr()
+        state = self.fake_state()
+        state["prs"]["3"] = {"title": "chore: x", "body": "b", "head": "chore/3-x", "base": "main", "state": "closed", "merged": False}
+        state["prs"]["4"] = {"title": "chore: y", "body": "b", "head": "chore/4-y", "base": "main", "state": "closed", "merged": True}
+        state["next"] = 5
+        state["prs"]["2"]["comments"] = [{"created_at": "2026-01-01T00:00:00Z", "body": "Superseded by #4.", "user": {"login": "bot"}}]
+        self.state.write_text(json.dumps(state))
+        ids = lambda *args: [l.split("\t")[0] for l in self.ok("pr", "list", *args).splitlines()]
+        self.assertEqual(ids(), ["#2"])
+        self.assertEqual(ids("--state", "closed"), ["#3"])  # merged PRs are closed on Forgejo: told apart by `merged`
+        self.assertIn("#4\tchore: y\tchore/4-y -> main\tmerged", self.ok("pr", "list", "--state", "merged"))
+        self.assertEqual(ids("--state", "all"), ["#2", "#3", "#4"])
+        self.code(2, "pr", "list", "--state", "bogus")
+        head = git("rev-parse", "HEAD", cwd=self.rev)
+        self.review(head, "REQUEST_CHANGES", "Fix the thing.")
+        self.assertIn("--- 2026-01-01T00:00:00Z bot (comment)\nSuperseded by #4.\n--- 2026-01-02T00:00:00Z fake (review: COMMENT)\nFix the thing.",
+                      self.ok("pr", "comments", "2"))
+
+    def test_claim_is_a_pending_status_and_release_abandons_it(self):
+        head = self.open_pr()
+        self.ok("pr", "claim", "2")
+        self.code(3, "pr", "claim", "2")  # pending status = claimed
+        self.assertIn("pending (review in progress)", self.ok("pr", "view", "2"))
+        self.ok("pr", "release", "2")
+        self.assertIn("error (review abandoned without a verdict)", self.ok("pr", "view", "2"))
+        self.ok("pr", "claim", "2")
+        posted = [r["body"] for r in self.fj_state()["requests"] if r["path"].endswith(f"/statuses/{head}")]
+        self.assertEqual([b["state"] for b in posted], ["pending", "error", "pending"])  # a create takes `state`, a read has `status`
+        self.assertEqual({b["context"] for b in posted}, {"teamflow/code-review"})
+
+    def test_gate_judges_the_gate_status_and_every_required_context(self):
+        head = self.open_pr()
+        result = self.tf("pr", "gate", "2", cwd=self.rev)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)  # no gate status at all
+        self.assertIn(".forgejo/workflows/gate.yml", result.stderr)
+        for status, expected in (("pending", 3), ("failure", 1), ("error", 1), ("warning", 1), ("success", 0)):
+            self.set_gate_seq(head, [status])
+            self.assertEqual(self.tf("pr", "gate", "2", cwd=self.rev).returncode, expected, status)
+        self.assertIn(f"{self.GATE_CONTEXT}: pass", self.ok("pr", "gate", "2", cwd=self.rev))
+        # the branch protection of the template: the review status is ours and never judged, a claim included
+        self.set_state(protection_contexts=[self.GATE_CONTEXT, "teamflow/code-review"])
+        self.ok("pr", "claim", "2")
+        self.ok("pr", "gate", "2", cwd=self.rev)
+
+    def test_gate_matches_required_patterns_like_the_server(self):
+        head = self.open_pr()
+        self.post_status(head, self.GATE_CONTEXT, "success")
+        self.set_state(protection_contexts=["build", "lint*"])
+        result = self.tf("pr", "gate", "2", cwd=self.rev)
+        self.assertEqual(result.returncode, 3, result.stdout + result.stderr)  # a pattern no status matches is pending
+        self.assertIn("still running: build, lint*", result.stderr)
+        self.post_status(head, "build", "success")
+        self.post_status(head, "lint-py", "success")
+        self.post_status(head, "lint-sh", "pending")  # the worst matching state wins
+        self.assertEqual(self.tf("pr", "gate", "2", cwd=self.rev).returncode, 3)
+        self.post_status(head, "lint-sh", "failure")
+        result = self.tf("pr", "gate", "2", cwd=self.rev)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("lint*: fail", result.stdout)
+        self.post_status(head, "lint-sh", "success")
+        self.ok("pr", "gate", "2", cwd=self.rev)
+        # required checks alone never stand in for the gate status, nor does a green gate for a red required check
+        self.set_gate_seq(head, ["empty"])
+        self.assertEqual(self.tf("pr", "gate", "2", cwd=self.rev).returncode, 2)
+        self.post_status(head, "build", "failure")
+        self.set_gate_seq(head, ["success"])
+        self.assertEqual(self.tf("pr", "gate", "2", cwd=self.rev).returncode, 1)
+
+    def test_gate_waits_for_a_pending_status_and_gives_up_at_the_deadline(self):
+        head = self.open_pr()
+        wait = {"TF_GATE_WAIT": "30", "TF_GATE_POLL": "0.01"}
+        self.set_gate_seq(head, ["pending", "pending", "success"])
+        result = self.tf("pr", "gate", "2", cwd=self.rev, env=wait)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(result.stdout.count(f"waiting for: {self.GATE_CONTEXT}"), 1)  # announced once
+        self.set_gate_seq(head, ["pending"])
+        result = self.tf("pr", "gate", "2", cwd=self.rev, env={"TF_GATE_WAIT": "0.1", "TF_GATE_POLL": "0.01"})
+        self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+        self.assertIn("did not finish", result.stderr)
+        self.assertIn(f"head: {head}", result.stdout)
+        for env in ({"TF_GATE_WAIT": "abc"}, {"TF_GATE_POLL": "0"}, {"TF_GATE_WAIT": "-1"}):
+            self.assertIn("TF_GATE_WAIT", self.code(2, "pr", "gate", "2", cwd=self.rev, env=env))
+
+    def test_gate_retries_a_failed_read_and_stops_with_3_when_it_never_clears(self):
+        head = self.open_pr()
+        self.set_gate_seq(head, ["unreadable", "empty", "success"])
+        result = self.tf("pr", "gate", "2", cwd=self.rev, env={"TF_GATE_WAIT": "30", "TF_GATE_POLL": "0.01"})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.set_gate_seq(head, ["unreadable"])
+        result = self.tf("pr", "gate", "2", cwd=self.rev, env={"TF_GATE_WAIT": "0.1", "TF_GATE_POLL": "0.01"})
+        self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+        self.assertIn("could not read", result.stderr)
+
+    def test_pr_checks_is_read_only_and_names_the_failing_status(self):
+        head = self.open_pr()
+        self.assertIn("gate: missing", self.ok("pr", "checks", "2", cwd=self.rev))
+        self.post_status(head, self.GATE_CONTEXT, "failure")
+        before = self.fake_state()["statuses"]
+        out = self.ok("pr", "checks", "2", cwd=self.rev)
+        for text in (f"{self.GATE_CONTEXT}: fail", "link: https://ci.test/run/1", "failed-step log: not available"):
+            self.assertIn(text, out)
+        self.assertEqual(self.fake_state()["statuses"], before)
+        self.set_gate_seq(head, ["unreadable"])
+        self.assertIn("could not read", self.code(3, "pr", "checks", "2", cwd=self.rev))
+
+    def test_review_is_a_comment_review_plus_a_status_on_the_reviewed_head(self):
+        head = self.open_pr()
+        self.code(3, "pr", "review", "2", "--verdict", "APPROVE", "--sha", "0" * 40, "--body", "x", cwd=self.rev)  # a moved head
+        self.assertEqual(self.fj_state()["statuses"], {})
+        out = self.ok("pr", "review", "2", "--verdict", "APPROVE", "--sha", head, "--body", "**Verdict: APPROVE**", cwd=self.rev)
+        self.assertIn("#2: APPROVE recorded at " + head[:12], out)
+        self.assertIn("tf pr merge 2", out)
+        self.assertEqual(self.fj_state()["reviews"][-1]["state"], "COMMENT")  # the author cannot approve its own PR
+        self.assertEqual(self.fj_state()["reviews"][-1]["commit_id"], head)
+        self.assertIn("success (APPROVE by teamflow:review-lead)", self.ok("pr", "view", "2"))
+        self.review(head, "REQUEST_CHANGES", "no")
+        self.assertIn("failure (REQUEST_CHANGES by teamflow:review-lead)", self.ok("pr", "view", "2"))
+        self.assertEqual(len(self.fj_state()["reviews"]), 2)
+
+    def test_approving_a_stacked_pr_says_to_merge_its_dependency_first(self):
+        head = self.open_pr()
+        state = self.fake_state()
+        state["prs"]["2"]["base"] = "feat/0-dep"
+        self.state.write_text(json.dumps(state))
+        self.assertIn("targets feat/0-dep, not main", self.review(head).stdout)
+
+    def test_merge_merges_at_once_pinned_to_the_reviewed_head_and_never_queues(self):
+        head = self.approved_pr()
+        out = self.ok("pr", "merge", "2", cwd=self.rev)
+        self.assertEqual(out.splitlines()[-1], "#2: merged")  # after the gate's own lines
+        self.assertEqual(self.merge_posts()[0]["body"], {
+            "Do": "merge", "head_commit_id": head, "delete_branch_after_merge": True,
+            "MergeTitleField": "Merge feat/1-v2: feat: v2", "MergeMessageField": "Closes #1\nReviewed-by: teamflow:review-lead"})
+        for request in self.fj_state()["requests"]:  # A2: in no request, ever
+            self.assertNotIn("merge_when_checks_succeed", json.dumps(request["body"]))
+            self.assertNotIn("force_merge", json.dumps(request["body"]))
+        self.assertIn("state: merged", self.ok("pr", "view", "2"))
+        self.code(3, "pr", "merge", "2", cwd=self.rev)  # already merged
+
+    def test_merge_refuses_without_an_approval_for_the_head_or_a_green_gate(self):
+        head = self.open_pr()
+        self.post_status(head, self.GATE_CONTEXT, "success")
+        self.ok("pr", "claim", "2")  # pending only
+        self.assertIn("no APPROVE", self.code(3, "pr", "merge", "2", cwd=self.rev))
+        self.review(head, "REQUEST_CHANGES", "no")
+        self.assertIn("no APPROVE", self.code(3, "pr", "merge", "2", cwd=self.rev))
+        self.review(head)
+        (self.impl / "late.txt").write_text("late\n")  # a push after the approval: the new head has no verdict
+        git("add", "late.txt", cwd=self.impl)
+        git("commit", "-qm", "feat: late", cwd=self.impl)
+        git("push", "-q", "origin", "feat/1-v2", cwd=self.impl)
+        self.assertIn("no APPROVE", self.code(3, "pr", "merge", "2", cwd=self.rev))
+        self.assertEqual(self.merge_posts(), [])
+        self.ok("pr", "checkout", "2", cwd=self.rev)
+        new = git("rev-parse", "HEAD", cwd=self.rev)
+        self.review(new)
+        self.set_gate_seq(new, ["failure"])
+        self.code(1, "pr", "merge", "2", cwd=self.rev)  # tf itself refuses a red gate
+        self.assertEqual(self.merge_posts(), [])
+
+    def test_merge_refuses_a_pr_that_does_not_target_the_base(self):
+        self.approved_pr()
+        state = self.fake_state()
+        state["prs"]["2"]["base"] = "feat/0-dep"
+        self.state.write_text(json.dumps(state))
+        self.assertIn("not main", self.code(3, "pr", "merge", "2", cwd=self.rev))
+        self.assertEqual(self.merge_posts(), [])
+
+    def test_merge_waits_for_a_pending_gate_then_merges(self):
+        head = self.approved_pr()
+        self.set_gate_seq(head, ["pending", "success"])
+        result = self.tf("pr", "merge", "2", cwd=self.rev, env={"TF_GATE_WAIT": "30", "TF_GATE_POLL": "0.01"})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(len(self.merge_posts()), 1)
+
+    def merge_while_the_pr_changes(self, change):
+        head = self.approved_pr()
+        self.set_gate_seq(head, ["pending", "success"])
+        self.set_state(change_on_pending={"pr": "2", "set": change})
+        result = self.tf("pr", "merge", "2", cwd=self.rev, env={"TF_GATE_WAIT": "30", "TF_GATE_POLL": "0.01"})
+        self.assertEqual(result.returncode, 3, result.stdout + result.stderr)  # A3
+        self.assertEqual(self.merge_posts(), [])
+        return result.stderr
+
+    def test_merge_refuses_a_head_pushed_during_the_wait(self):
+        self.assertIn("head moved", self.merge_while_the_pr_changes({"oid": "1" * 40}))
+
+    def test_merge_refuses_a_pr_retargeted_or_closed_during_the_wait(self):
+        self.assertIn("targets feat/0-dep", self.merge_while_the_pr_changes({"base": "feat/0-dep"}))
+
+    def test_merge_refuses_a_pr_closed_during_the_wait(self):
+        self.assertIn("not open", self.merge_while_the_pr_changes({"state": "closed"}))
+
+    def test_merge_rereads_the_approval_after_the_wait(self):
+        head = self.approved_pr()
+        self.set_gate_seq(head, ["pending", "success"])
+        self.set_state(revoke_on_pending=True)  # a reviewer rejects the head while CI runs
+        result = self.tf("pr", "merge", "2", cwd=self.rev, env={"TF_GATE_WAIT": "30", "TF_GATE_POLL": "0.01"})
+        self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+        self.assertIn("no APPROVE", result.stderr)
+        self.assertEqual(self.merge_posts(), [])
+
+    def test_merge_refusals_from_the_server_are_exit_3_and_name_behind(self):
+        self.approved_pr()
+        for reply, text in (({"code": 405, "message": "the head branch is behind the base branch"}, "behind"),
+                            ({"code": 409, "message": "head commit changed"}, "head commit changed"),
+                            ({"code": 405, "message": "not allowed"}, "not allowed")):
+            with self.subTest(reply=reply):
+                self.set_state(merge_reply=reply)
+                self.assertIn(text, self.code(3, "pr", "merge", "2", cwd=self.rev))
+        (self.main / "late.txt").write_text("x\n")  # the base moves on: a bare 405 is read as behind from the comparison
+        git("add", "late.txt", cwd=self.main)
+        git("commit", "-qm", "chore: late", cwd=self.main)
+        git("push", "-q", "origin", "main", cwd=self.main)
+        self.set_state(merge_reply={"code": 405, "message": "not allowed"})
+        self.assertIn("behind", self.code(3, "pr", "merge", "2", cwd=self.rev))
+        self.set_state(merge_reply=None, block_outdated=True)  # the server's own check, as with block_on_outdated_branch
+        self.assertIn("behind", self.code(3, "pr", "merge", "2", cwd=self.rev))
+        self.assertEqual(self.fake_state()["prs"]["2"]["state"], "open")
+
+    def test_a_merge_that_queued_or_failed_is_exit_1(self):
+        self.approved_pr()
+        self.set_state(merge_reply={"code": 201, "message": "scheduled"})
+        self.assertIn("auto-merge", self.code(1, "pr", "merge", "2", cwd=self.rev))
+        self.set_state(merge_reply={"code": 500, "message": "boom"})
+        self.assertIn("boom", self.code(1, "pr", "merge", "2", cwd=self.rev))
+
+    def stacked_prs(self):
+        """PR #2 on main, PR #3 stacked on its branch; #2 approved, its gate green."""
+        head = self.approved_pr()
+        stacked = self.impl.parent / "stacked"
+        git("worktree", "add", "-q", "-b", "feat/2-top", str(stacked), "feat/1-v2", cwd=self.main)
+        (stacked / "top.txt").write_text("top\n")
+        git("add", "top.txt", cwd=stacked)
+        git("commit", "-qm", "feat: top", cwd=stacked)
+        self.ok("pr", "create", "--title", "top", "--body", "b", "--base", "feat/1-v2", cwd=stacked)
+        return head
+
+    def test_merging_a_dependency_prints_the_stacked_pr_the_server_retargeted(self):
+        self.stacked_prs()
+        self.assertTrue(self.ok("pr", "merge", "2", cwd=self.rev).endswith("#2: merged\n#3: retargeted to main\n"))
+        self.assertIn("feat/2-top -> main", self.ok("pr", "view", "3"))
+
+    def test_merging_a_dependency_warns_when_the_server_did_not_retarget(self):
+        self.stacked_prs()
+        self.set_state(retarget_children=False)  # an administrator turned RETARGET_CHILDREN_ON_MERGE off
+        result = self.tf("pr", "merge", "2", cwd=self.rev)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)  # the PR is merged either way
+        self.assertIn("warning: #3 still targets feat/1-v2", result.stderr)
+        self.assertNotIn("retargeted", result.stdout)
+
+    def test_a_failed_or_garbled_read_of_pr_state_is_exit_3_never_a_traceback(self):
+        self.approved_pr()
+        for key, after in (("pr", 0), ("status", 0), ("pr", 1), ("status", 1)):  # 1: the read after the wait
+            for mode in ("error", "garbage"):
+                with self.subTest(key=key, after=after, mode=mode):
+                    self.set_state(read_fault={key: {"after": after, "mode": mode}}, read_calls={})
+                    result = self.tf("pr", "merge", "2", cwd=self.rev)
+                    self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+                    self.assertIn("could not read", result.stderr)
+                    self.assertNotIn("Traceback", result.stderr)
+                    self.assertEqual(self.merge_posts(), [])
+        self.set_state(read_fault={"compare": {"after": 0, "mode": "garbage"}}, read_calls={})
+        self.assertIn("could not read the comparison", self.code(3, "pr", "view", "2"))
+        self.set_state(read_fault={"pr": {"after": 0, "mode": "garbage"}}, read_calls={})
+        self.code(3, "pr", "view", "2")  # every PR-state read, not only merge's
+
+    def test_pr_edit_replaces_title_and_body_and_refuses_a_claimed_approved_or_merged_pr(self):
+        head = self.open_pr()
+        self.assertEqual(self.ok("pr", "edit", "2", "--body", "Closes #1, edited", "--title", "feat: v2b").strip(), "#2: edited body, title")
+        self.assertEqual((self.fake_state()["prs"]["2"]["body"], self.fake_state()["prs"]["2"]["title"]), ("Closes #1, edited", "feat: v2b"))
+        self.ok("pr", "edit", "2", "--title", "feat: v2c")
+        self.assertEqual(self.fake_state()["prs"]["2"]["body"], "Closes #1, edited")  # left alone
+        self.assertIn("needs", self.code(2, "pr", "edit", "2"))
+        self.ok("pr", "claim", "2")
+        self.assertIn("review is in progress", self.code(3, "pr", "edit", "2", "--body", "x"))
+        self.review(head, "REQUEST_CHANGES", "no")
+        self.ok("pr", "edit", "2", "--title", "after a rejection")
+        self.review(head)
+        self.assertIn("APPROVE", self.code(3, "pr", "edit", "2", "--body", "x"))
+        state = self.fake_state()
+        state["prs"]["2"].update(state="closed", merged=True)
+        self.state.write_text(json.dumps(state))
+        self.assertIn("is merged", self.code(3, "pr", "edit", "2", "--body", "x"))
+
+    def test_pr_diff_shows_the_change_against_the_base(self):
+        self.open_pr()
+        self.assertIn("+v2", self.ok("pr", "diff", "2", "app.txt", cwd=self.rev))
+        self.assertEqual(self.ok("pr", "diff", "2", "nothing.txt", cwd=self.rev).strip(), "")
+
 
 class Docstrings(unittest.TestCase):
     def test_checks_docstring_says_what_about_gh_is_unverified_and_its_version(self):
