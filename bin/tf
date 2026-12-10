@@ -54,9 +54,13 @@ The mode comes from `forge` in .claude/teamflow.json (see teamflow-config):
   honoured, there is no way to turn it off), and a plain http:// URL is refused unless the host is
   loopback. A missing token or URL, an unreachable server or a remote without an owner/repo path stops
   every command (exit 2): never a silent fallback. `tf pr merge` merges at once, pinned to the reviewed
-  head, and never queues an auto-merge; a refused or conflicting merge is exit 3. Everything tf assumes
-  of the Forgejo API was read from the v15.0.11 source and a v15.0.12 swagger, not run against a
-  server with a token (tests/fake_forgejo.py models the same reading).
+  head, and never queues an auto-merge; a refused or conflicting merge is exit 3. What tf assumes of the
+  Forgejo API was read from the v15.0.11 source and a v15.0.12 swagger. Run on 2026-12-09 against one
+  scratch repository on Forgejo 15.0.12, with a token: setup (labels), every `tf issue` verb, and
+  `tf pr` create, list, view, checks, claim, review, comments, gate and merge (the merge with a gate
+  status posted by hand). Not run: branch protection (the token got 403), a 405 or 409 merge refusal,
+  `behind`, stacked-PR retargeting, several required contexts, a real CI pass. tests/fake_forgejo.py
+  models the reading and those observations; it is not evidence of the server.
 
 On GitHub, `tf pr gate` and an unenforced `tf pr merge` (no ruleset requiring
 both contexts) wait for pending CI checks, polling every TF_GATE_POLL seconds
@@ -859,8 +863,9 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 class Forgejo:
     """Forgejo's REST API (/api/v1) over urllib. What it assumes of the API was read from the Forgejo v15.0.11
-    source and a v15.0.12 swagger; none of it was run against a server with a token. tests/fake_forgejo.py
-    models the same reading, so it is not evidence."""
+    source and a v15.0.12 swagger. Issue verbs, labels and the pr verbs up to a merge were run with a token
+    against one scratch repository on Forgejo 15.0.12 (module docstring: what was and was not run). Everything
+    else is read, not run. tests/fake_forgejo.py models both, so it is not evidence."""
 
     def __init__(self, cfg):
         self.cfg = cfg
@@ -876,6 +881,8 @@ class Forgejo:
         self.token = os.environ.get("TF_FORGEJO_TOKEN")
         if not self.token:
             raise SetupError("forge is forgejo but TF_FORGEJO_TOKEN is not set")
+        if not (self.token.isascii() and self.token.isprintable()):  # http.client would raise with the token in its message
+            raise SetupError("TF_FORGEJO_TOKEN has a line break or another control or non-ASCII character (not shown)")
         remote_url = git("remote", "get-url", self.remote, check=False)
         match = re.search(r"[:/]([^/:\s]+)/([^/\s]+?)(?:\.git)?/?$", remote_url or "")  # the path only: its host is not the API's
         if not match:

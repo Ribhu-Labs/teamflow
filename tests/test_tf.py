@@ -1352,6 +1352,16 @@ class ForgejoFlow(unittest.TestCase):
         self.assertEqual(self.ok("issue", "list").strip(), "#1\tT\ta")
         self.assertIn("type:task", self.code(1, "issue", "edit", "1", "--add-label", "type:task"))
 
+    def test_a_token_with_a_line_break_is_exit_2_and_never_printed(self):
+        for token in (FORGEJO_TOKEN + "\n", FORGEJO_TOKEN + "\r\n", FORGEJO_TOKEN[:3] + "\n" + FORGEJO_TOKEN[3:]):
+            with self.subTest(token=token.encode()):
+                result = self.tf("issue", "list", env={"TF_FORGEJO_TOKEN": token})
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn("TF_FORGEJO_TOKEN", result.stderr)
+                self.assertNotIn(FORGEJO_TOKEN, result.stdout + result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+        self.assertEqual(self.fake_state()["requests"], [])  # nothing was sent
+
     def test_requests_carry_a_teamflow_user_agent_not_urllibs(self):
         self.code(0, "issue", "list")
         self.assertEqual({r["agent"] for r in self.fake_state()["requests"]}, {"teamflow-tf"})

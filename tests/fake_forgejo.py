@@ -1,8 +1,10 @@
 """A stand-in for the Forgejo REST routes tf uses, for tests only.
 
 It models endpoints from reading the Forgejo v15.0.11 source and the swagger of a
-v15.0.12 server (field names read, never exercised with a token), not from a live server:
-what it answers is tf's assumption about Forgejo, not evidence of it (as tests/fake_gh.py is for gh).
+v15.0.12 server and, where its comments say "observed", from calls made with a token against one scratch
+repository on 2026-12-09 (issue verbs, labels, PR create to merge). Everything else is read, not run (for
+example branch protections, merge refusals, retargeting). What it answers is tf's assumption about Forgejo,
+not evidence of it (as tests/fake_gh.py is for gh).
 
 `FakeForgejo(state_path, bare)` serves 127.0.0.1 on a free port from a daemon thread, `.url` is its
 base URL and `.stop()` ends it. State lives in the JSON file `state_path`, loaded and saved per request,
@@ -15,7 +17,7 @@ answered it (observed with curl -A Python-urllib/3.15, 2026-12-09, not modelled 
 
 "max_items" (default 50) is the server's page size cap: a longer list is cut into pages and a `Link` header
 with rel="next" points at the next. "labels" are the repository's label names: adding an unknown one
-is a 422 (unverified: whether a real server answers that or ignores the name). "redirect" makes every call a 302.
+is answered 200 and ignored, as observed live (no 422). "redirect" makes every call a 302.
 
 A PR in "prs" is {title, body, head (a branch of the bare repository), base, state "open" or "closed", merged,
 and optionally mergeable, oid (a head SHA instead of the branch's)}; Issues and PRs share one number sequence.
