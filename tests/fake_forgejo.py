@@ -9,7 +9,9 @@ base URL and `.stop()` ends it. State lives in the JSON file `state_path`, loade
 so a test reads and edits it between tf calls. PR heads are read from the bare repository `bare`,
 which plays the server's copy of the branches. Only the routes tf calls exist, for the repository
 `me/repo`; any other answers 500 naming the route. A request without `Authorization: token <TOKEN>` is a 401.
-Every request is appended to the state's "requests" (method, path with query, JSON body).
+Every request is appended to the state's "requests" (method, path with query, JSON body, User-Agent). A request
+whose User-Agent is urllib's default is a 403 with the text "error code: 1010", as the live instance's Cloudflare
+answered it (observed with curl -A Python-urllib/3.15, 2026-12-09, not modelled further).
 
 "max_items" (default 50) is the server's page size cap: a longer list is cut into pages and a `Link` header
 with rel="next" points at the next. "labels" are the repository's label names: adding an unknown one
@@ -176,11 +178,9 @@ def routes(state, method, path, query, body, fake):
                                                   "user": {"login": "fake"}})
         raise Reply(201, state["issues"][m[0]]["comments"][-1])
     if (m := match("POST", r"/issues/(\d+)/labels")) is not None:
-        unknown = [l for l in body["labels"] if l not in state["labels"]]
-        if unknown:
-            raise Reply(422, {"message": f"labels do not exist: {unknown}"})
+        # a name that is not a label of the repository is dropped without an error (observed live: 200 and [])
         have = state["issues"][m[0]]["labels"]
-        have += [l for l in dict.fromkeys(body["labels"]) if l not in have]
+        have += [l for l in dict.fromkeys(body["labels"]) if l in state["labels"] and l not in have]
         raise Reply(200, [{"name": l} for l in have])
     if (m := match("DELETE", r"/issues/(\d+)/labels/(.+)")) is not None:
         have = state["issues"][m[0]]["labels"]
@@ -264,8 +264,10 @@ def handler(fake):
                         state = json.load(f)
                 except FileNotFoundError:
                     state = fresh()
-                state["requests"].append({"method": method, "path": self.path, "body": body})
-                if self.headers.get("Authorization") != f"token {TOKEN}":
+                state["requests"].append({"method": method, "path": self.path, "body": body, "agent": self.headers.get("User-Agent")})
+                if (self.headers.get("User-Agent") or "").startswith("Python-urllib"):  # the live instance's Cloudflare answers so
+                    reply = Reply(403, "error code: 1010")
+                elif self.headers.get("Authorization") != f"token {TOKEN}":
                     reply = Reply(401, {"message": "token is required"})
                 else:
                     try:

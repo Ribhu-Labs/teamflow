@@ -889,6 +889,7 @@ class Forgejo:
         request = urllib.request.Request(
             self.api_url + path, method=method, data=None if body is None else json.dumps(body).encode(),
             headers={"Authorization": f"token {self.token}", "Accept": "application/json",
+                     "User-Agent": "teamflow-tf",  # urllib's default is refused (403, 1010) by the Cloudflare in front of the live instance
                      **({"Content-Type": "application/json"} if body is not None else {})})
         try:
             with self.opener.open(request, timeout=30) as r:
@@ -936,10 +937,17 @@ class Forgejo:
         made = self.fetch("POST", f"{self.repo}/issues", {"title": title, "body": body})[0]
         try:  # labels at creation are ids only; the labels route takes names
             if labels:
-                self.fetch("POST", f"{self.repo}/issues/{made['number']}/labels", {"labels": labels})
+                self.add_labels(made["number"], labels)
         except RuntimeError as e:
             raise RuntimeError(f"#{made['number']} was created but its labels were not added: {e}") from None
         print(made.get("html_url") or f"#{made['number']}")
+
+    def add_labels(self, n, names):
+        """Adds labels by name. A name that is not a label of the repository is dropped by the server without an error
+        (observed live, Forgejo 15.0.12: 200 and []), so the answer is checked."""
+        got = {l["name"] for l in self.fetch("POST", f"{self.repo}/issues/{n}/labels", {"labels": names})[0]}
+        if missing := [l for l in names if l not in got]:
+            raise RuntimeError(f"label {', '.join(missing)} does not exist in the repository (tf setup creates them)")
 
     def issue_list(self, labels):
         # Forgejo's labels= filter is AND, and drops an unknown name silently (read in the source): filter here, any label.
@@ -967,7 +975,7 @@ class Forgejo:
         have = [l["name"] for l in found["labels"]]
         new = [l for l in dict.fromkeys(add) if l not in have]
         if new:
-            self.fetch("POST", f"{self.repo}/issues/{n}/labels", {"labels": new})
+            self.add_labels(n, new)
         for label in (l for l in remove if l in have):  # the route takes the name, its colon encoded
             self.fetch("DELETE", f"{self.repo}/issues/{n}/labels/{urllib.parse.quote(label, safe='')}")
         print(f"#{n}: labels: {', '.join(l['name'] for l in self.issue(n)['labels']) or '-'}")

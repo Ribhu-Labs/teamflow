@@ -1345,6 +1345,17 @@ class ForgejoFlow(unittest.TestCase):
         git("remote", "set-url", "origin", str(self.bare), cwd=self.main)
         self.assertIn("401", self.code(1, "issue", "list", env={"TF_FORGEJO_TOKEN": "wrong"}))  # a refused token is an error, not setup
 
+    def test_a_label_the_repository_lacks_is_an_error_not_dropped_in_silence(self):
+        # observed live (Forgejo 15.0.12): POST /issues/{n}/labels with an unknown name answers 200 and [], and attaches nothing
+        self.seed_labels("a")
+        self.assertIn("type:task", self.code(1, "issue", "create", "--title", "T", "--label", "a", "--label", "type:task", "--body", "B"))
+        self.assertEqual(self.ok("issue", "list").strip(), "#1\tT\ta")
+        self.assertIn("type:task", self.code(1, "issue", "edit", "1", "--add-label", "type:task"))
+
+    def test_requests_carry_a_teamflow_user_agent_not_urllibs(self):
+        self.code(0, "issue", "list")
+        self.assertEqual({r["agent"] for r in self.fake_state()["requests"]}, {"teamflow-tf"})
+
     def test_a_redirect_is_not_followed_so_the_token_goes_nowhere_else(self):
         self.set_state(redirect=True)
         self.assertIn("302", self.code(1, "issue", "list"))
