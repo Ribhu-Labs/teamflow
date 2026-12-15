@@ -169,15 +169,15 @@ needed), so no rule here depends on it.
     it merged). The release unit is branched from
     up-to-date `main` (never stacked) after every other unit has merged, then
     reviewed and merged like any PR (the PR loop), all before impl-lead gives
-    its final report. On GitHub
-    units merge remotely, so the main worktree must be fast-forwarded
+    its final report. On a remote
+    forge (`github` or `forgejo`) units merge remotely, so the main worktree must be fast-forwarded
     (`git pull --ff-only` there) before `main` is read; locally `tf pr merge`
     has already updated `main`. Two readings of `version` in
     `.claude-plugin/plugin.json`, at different times:
     - *Bump from*: read on up-to-date `main` before branching the release
       unit.
     - *Report*: read on `main` after the bumping PR (release unit or carrying
-      PR) has merged, after the fast-forward on GitHub. This is the version
+      PR) has merged, after the fast-forward on a remote forge. This is the version
       the release line names.
   - *Unmerged.* If any unit, the release PR or the carrying PR is escalated
     or stays unmerged, impl-lead does not hold the final report: it spawns no
@@ -308,8 +308,8 @@ Every report, PR body, review and Issue states only what you observed.
 
 ## Issues and PRs: `tf`
 Every agent reaches Issues and PRs through `tf` (on PATH from the plugin),
-never `gh` directly. The repository's `.claude/teamflow.json` sets `forge`;
-`tf mode` prints it. Configuration is always read from the main worktree,
+never `gh` or the Forgejo API directly. The repository's `.claude/teamflow.json`
+sets `forge` (`local`, `github` or `forgejo`); `tf mode` prints it. Configuration is always read from the main worktree,
 never from the worktree `tf` runs in, so a PR that changes it takes effect
 only once merged and pulled. The main worktree must stay on the base branch;
 on any other branch every `tf` command stops (exit 2), except `tf setup`,
@@ -341,7 +341,8 @@ A `tf` command that depends on the worktree is therefore run as
 chaining. Those commands are `tf pr create`, `tf pr checkout` and, locally,
 `tf pr gate` and `tf pr checks` (they compare the current directory's HEAD with
 the PR's head and run `scripts/gate.sh` there; read in `bin/tf`, `run_gate`).
-On GitHub `tf pr gate` reads CI through `gh -R` (read in `bin/tf`, not run), so
+On GitHub `tf pr gate` reads CI through `gh -R`, and on Forgejo through the
+server's API (read in `bin/tf`, not run), so
 it does not need the directory; where unsure, pass `-C`, which does no harm.
 `-C` is like `git -C`: `tf` changes into `<worktree>` before it acts (so a
 relative path in a later argument, such as `--body-file`, resolves from
@@ -354,26 +355,28 @@ pinned SHA), not tested on purpose. Not checked: whether a lone session
 (`claude --agent teamflow:review-lead`) starts in a worktree, and whether
 every Bash call of such a spawn starts there or only the first.
 
-| | `local` (default) | `github` (adopted) |
-|---|---|---|
-| Issues and PRs | Records in the git common dir, shared by all worktrees, never committed | GitHub Issues and PRs |
-| One review per PR round | `tf pr claim`: a lock | `tf pr claim`: a pending `teamflow/code-review` status on the head |
-| Gate at review | review-lead runs `scripts/gate.sh` (`tf pr gate`) | CI's required checks on the head, and the `gate` check whichever checks are required (`tf pr gate`); no second local run |
-| Verdict | Recorded against the reviewed head SHA | A PR comment plus a `teamflow/code-review` status on that SHA |
-| Merge | `tf pr merge` merges into the base branch; nothing is pushed | With a ruleset requiring both `gate` and `teamflow/code-review`, `tf pr review --verdict APPROVE` enables auto-merge, pinned to the reviewed head, and GitHub merges once required checks pass (at once if the PR is already clean); `tf pr merge` is only the fallback. Without one (no ruleset, one lacking either context, or one `tf` cannot read), `tf pr review` arms nothing, and `tf pr merge` checks the CI `gate` check and the verdict itself, then merges, waiting for pending CI like `tf pr gate`. Every GitHub `tf pr merge` can block up to `TF_GATE_WAIT`, so it needs the long Bash timeout |
-| Stacked PR after its dependency merges | `tf` retargets it to the base branch | GitHub retargets it, because adoption deletes merged branches (`delete_branch_on_merge`); without that it stays on the old base |
+| | `local` (default) | `github` (adopted) | `forgejo` (adopted) |
+|---|---|---|---|
+| Issues and PRs | Records in the git common dir, shared by all worktrees, never committed | GitHub Issues and PRs | Forgejo Issues and PRs over the REST API, at `forgejo_url`, with the token in `TF_FORGEJO_TOKEN` (never a file); there is no CLI |
+| One review per PR round | `tf pr claim`: a lock | `tf pr claim`: a pending `teamflow/code-review` status on the head | `tf pr claim`: a pending `teamflow/code-review` commit status on the head (refused if the latest is already pending) |
+| Gate at review | review-lead runs `scripts/gate.sh` (`tf pr gate`) | CI's required checks on the head, and the `gate` check whichever checks are required (`tf pr gate`); no second local run | CI's commit statuses on the head, read by `tf pr gate`: the base branch protection's required contexts, and the `gate / gate (pull_request)` status whichever are required (a missing one is exit 2 after the wait); no second local run |
+| Verdict | Recorded against the reviewed head SHA | A PR comment plus a `teamflow/code-review` status on that SHA | A COMMENT review (`bin/tf` says the PR's author cannot approve its own PR and every agent shares one login; that refusal was not observed) plus a `teamflow/code-review` status on that SHA |
+| Merge | `tf pr merge` merges into the base branch; nothing is pushed | With a ruleset requiring both `gate` and `teamflow/code-review`, `tf pr review --verdict APPROVE` enables auto-merge, pinned to the reviewed head, and GitHub merges once required checks pass (at once if the PR is already clean); `tf pr merge` is only the fallback. Without one (no ruleset, one lacking either context, or one `tf` cannot read), `tf pr review` arms nothing, and `tf pr merge` checks the CI `gate` check and the verdict itself, then merges, waiting for pending CI like `tf pr gate`. Every GitHub `tf pr merge` can block up to `TF_GATE_WAIT`, so it needs the long Bash timeout | `tf pr review` arms nothing. `tf pr merge` waits for CI like `tf pr gate` (up to `TF_GATE_WAIT`: long Bash timeout), checks the verdict, then merges at once, pinned to the reviewed head, and never queues an auto-merge. Branch protection, where `tf setup` created it, makes the server enforce the gate and the verdict; without it `tf` checks them itself |
+| Stacked PR after its dependency merges | `tf` retargets it to the base branch | GitHub retargets it, because adoption deletes merged branches (`delete_branch_on_merge`); without that it stays on the old base | The server retargets it when the merged branch is deleted: `tf pr merge` asks for that deletion and warns if a child PR still targets the merged branch (read in `bin/tf`; observed: the server deleted the merged branch on the scratch repository; not observed: a stacked PR being retargeted) |
 
 A repository that adopted `github` but lacks `gh`, its login, or a GitHub
-remote makes every `tf` command stop with exit 2. Never fall back to local
-or to raw `git`/`gh` to get around it: report it.
+remote makes every `tf` command stop with exit 2. One that adopted `forgejo`
+but lacks `forgejo_url`, `TF_FORGEJO_TOKEN`, a remote with an owner/repo path
+or a reachable server does the same. Never fall back to local or to raw
+`git`, `gh` or the API to get around it: report it.
 
 `tf pr checkout` fetches the PR's branch from the configured remote, so PRs
 from forks cannot be reviewed.
 
-Three read-only commands keep these reads inside `tf` (never `gh`), in both
-modes:
+Three read-only commands keep these reads inside `tf` (never `gh`), in every
+mode:
 - `tf pr checks <N>`: each check of the PR and, for a failed one, its link and the
-  last 80 lines of its failed-step log (GitHub: `gh run view --log-failed`);
+  last 80 lines of its failed-step log (GitHub: `gh run view --log-failed`; Forgejo: only the link, no log, because no Forgejo API for it was found);
   locally it runs `scripts/gate.sh` again in the PR's head worktree and prints
   the tail of its output. Use it to name the failing step of a red `tf pr gate`
   (exit 1). It never waits for pending CI, and it exits 0 for a red gate: judge
@@ -387,22 +390,28 @@ modes:
 
 Exit codes: 0 ok, 1 error, 2 setup or usage problem, 3 refused because of PR
 state (claimed, moved head, no approval, a read of the PR's head or review
-status that failed or was not JSON on GitHub, or after the wait of `tf pr gate`
+status that failed or was not JSON on a remote forge, or after the wait of `tf pr gate`
 or `tf pr merge`, CI still running or unreadable), 4 the verdict of `tf pr review
 --verdict APPROVE` is recorded but auto-merge was not armed (its status
 stays set; Review and merge, *Merge*, says what to do). Exit 3 is a STOP, not a
-retry signal. `tf pr gate` exits 1 for a red gate in both modes (locally, a
+retry signal. `tf pr gate` exits 1 for a red gate in every mode (locally, a
 nonzero result of `scripts/gate.sh` other than the next case). Locally a gate
 that could not run is exit 2 with a `the gate could not run` line: a missing or
 non-executable `scripts/gate.sh`, an exit of 126 or 127, a signal, or an
 interpreter that does not exist. A `scripts/gate.sh` that runs to the end and
-exits 1 is red, whatever failed inside it. On GitHub it reports a red check as
+exits 1 is red, whatever failed inside it. On GitHub and Forgejo it reports a red check as
 soon as every check has finished, but a missing `gate` check (exit 2), unreadable CI and pending
 checks (exit 3) only after the full `TF_GATE_WAIT`. `tf pr merge` on GitHub
 uses the same codes: without a ruleset requiring both contexts, exit 1 is a
 red `gate` check or a failed merge, exit 2 a missing `gate` check or a bad
 `TF_GATE_WAIT` or `TF_GATE_POLL` (also with such a ruleset); locally, exit 1 is
-a failed merge that is not a conflict. `tf --help` has the timing of the wait.
+a failed merge that is not a conflict. On Forgejo `tf pr merge` always waits
+and judges like that: exit 1 is a red `gate` status or a merge that failed for
+another reason, exit 2 a missing `gate / gate (pull_request)` status or a bad
+wait setting, and exit 3 CI still running or unreadable, a moved head, no
+approval, a PR that is not open or does not target the base, and a merge the
+server refuses (405, which includes `behind`) or finds conflicting (409). A
+Forgejo review never exits 4 (read in `bin/tf`). `tf --help` has the timing of the wait.
 If a `tf pr gate` or `tf pr merge` call outlasts its Bash timeout, the tool was
 observed to move it to the background, not kill it; a kill was not observed.
 Either way the merge or auto-merge may already have happened: run
@@ -454,7 +463,7 @@ per-PR round). They carry no
 `severity:`, `area:` or `type:` label: a report, not work.
 - The lead reports the tracking Issue's number and the numbers of the Issues
   it filed (review-lead: the net new ones), never a URL: `tf issue create`
-  prints a URL on GitHub and `#N` locally, and the number is its trailing
+  prints a URL on GitHub (and on Forgejo, where it prints the server's `html_url` if the answer has one) and `#N` locally, and the number is its trailing
   digits. The lead does not close it.
 - The manager runs `tf issue view <n>` first. Only if that Issue has none of
   the three labels does it record the number in `.manager-state.json` and run
@@ -533,8 +542,8 @@ Per finding: **Finding**, **Confidence** (high/medium/low), **Source**
 ## The gate
 The project's `./scripts/gate.sh` is the one definition of green. The
 implementer runs it before opening a PR. At review, `tf pr gate` checks it
-again: by running it locally, or on GitHub by requiring CI's checks for the
-exact head. Red and unfixable within your owned files: commit, do not open a
+again: by running it locally, or on a remote forge by reading CI's checks for
+the exact head. Red and unfixable within your owned files: commit, do not open a
 PR, report the failing checks. A project without `scripts/gate.sh` has not
 been set up for teamflow: stop and report.
 
@@ -556,7 +565,7 @@ tf pr create --title '<type>(<scope>): <description>' [--base <branch>] --body-f
 EOF
 ```
 `tf pr create` refuses a dirty tree, the base branch, a detached HEAD, or an
-unedited template, and pushes the branch first on GitHub. The body carries
+unedited template, and pushes the branch first on a remote forge. The body carries
 `Closes #<n>` for each resolved Issue. It is a hint for the reviewer, never
 evidence.
 
@@ -583,11 +592,11 @@ rules below are the one statement; the agent prompts point here.
   create` arms nothing (no auto-merge code in it, read in `bin/tf`).
 - **Claim.** review-lead runs `tf pr claim <N>` first, once per round, before
   any specialist starts, and spawns nothing if it refuses (it reports that).
-  On GitHub a claim overwrites an existing `teamflow/code-review` status of
-  the head with `pending` (read in `bin/tf`, `pr_claim`), so a second claim
-  in a round would erase a recorded verdict. review-lead pins the round to
+  On a remote forge a claim overwrites an existing `teamflow/code-review` status of
+  the head with `pending` unless it is already `pending` (read in `bin/tf`, `pr_claim`),
+  so a second claim in a round would erase a recorded verdict. review-lead pins the round to
   the full SHA on the `head:` line of `tf pr view <N>`, read right after the
-  claim (the claim's own output does not give it: locally none, on GitHub 12
+  claim (the claim's own output does not give it: locally none, on GitHub and Forgejo 12
   characters, read in `bin/tf`; `tf pr review --sha` needs the full one).
   `tf pr release <N>` once the verdict
   lands; if review-lead dies without one, the manager releases the claim.
@@ -621,7 +630,9 @@ rules below are the one statement; the agent prompts point here.
   nothing is armed or merged. After `APPROVE`, the output and exit code of
   `tf pr review` say what is left: locally, run `tf pr merge <N>`; on GitHub
   with the ruleset the review armed auto-merge, so run no merge command; with
-  no ruleset requiring both contexts, run `tf pr merge <N>`; for a stacked PR
+  no ruleset requiring both contexts, run `tf pr merge <N>`; on Forgejo the
+  review arms nothing and prints that, so run `tf pr merge <N>` (it merges at
+  once or refuses); for a stacked PR
   (targets another branch than the base) run none and report it; exit 4 (the
   verdict is recorded, auto-merge was not armed) is the one non-zero exit
   that is not a STOP: run `tf pr merge <N>` once. Any other non-zero exit is a
@@ -632,8 +643,10 @@ rules below are the one statement; the agent prompts point here.
   stacked PR to review-lead only once it targets the base branch. A
   dependency that is escalated or stays unmerged (see *Queued merge*) leaves
   its stacked PR unreviewed; it is escalated too.
-- **Queued merge** (GitHub with the ruleset, armed by `tf pr review` or by
-  the fallback `tf pr merge`; locally `tf pr merge` merges at once). A queued
+- **Queued merge** (GitHub with the ruleset only, armed by `tf pr review` or by
+  the fallback `tf pr merge`; locally and on Forgejo `tf pr merge` merges at
+  once, and Forgejo's never queues, so there is nothing to drive: see
+  *Forgejo `behind`* below). A queued
   auto-merge has no event source, so review-lead, the actor that armed it,
   drives it right after each `APPROVE` that leaves one, for every PR,
   stacked dependencies included. No human is involved and nobody polls.
@@ -660,16 +673,26 @@ rules below are the one statement; the agent prompts point here.
        done. Still open: the PR *stays unmerged*. review-lead reports that
        to the manager, which escalates, and does not wait a second time. The
        escalation may be spurious, because the merge delay was not measured.
-  Observed `merge state:` values (a reviewer ran `tf pr view` against real
+  Observed GitHub `merge state:` values (a reviewer ran `tf pr view` against real
   PRs): `blocked` on an open PR before it merged, `unknown` on a merged PR.
   `behind` was not observed; it is expected for a branch the base has moved
   past, from GitHub's documented `mergeStateStatus`. The `state:` line
   decides first: a merged PR is done whatever `merge state:` reads, so
   `unknown` there is never "not behind". Only an open PR is judged by
   `merge state:`.
+- **Forgejo `behind`.** `tf pr merge` on Forgejo refuses (exit 3) a PR whose
+  base moved on; its message says the implementer must merge the base into the
+  branch. Handled like step 2's `behind`: review-lead reports it, the PR stays
+  unmerged, and `tf pr view <N>` shows `merge state: behind` (Forgejo mode reads
+  it from the compare route). The manager resumes impl-lead, whose implementer
+  merges the base into its branch (never rebase or force-push) and pushes, and
+  a new round runs. The `behind` refusal, the compare route and branch
+  protection's `block_on_outdated_branch` were read in `bin/tf` and the Forgejo
+  source (v15.0.11), not observed: the live run on 2026-12-09 never made a PR
+  `behind` (PR #363, "Not verified").
 - **Rework:** on `REQUEST_CHANGES` the implementer fixes every `blocker` and
-  `major` on the same branch, re-runs the gate, and on GitHub pushes the
-  fix; a fresh round then re-reviews everything with a fresh review-lead and
+  `major` on the same branch, re-runs the gate, and on a remote forge pushes
+  the fix; a fresh round then re-reviews everything with a fresh review-lead and
   five fresh specialists. A suggested fix is an argument, not a tested patch.
 - **Escalate to the human** when a finding is re-argued without new
   evidence, when the dispute is about what the Issue requires, or at five
@@ -693,6 +716,24 @@ against a fake `gh` (`tests/test_tf.py`: `test_approve_arms_auto_merge_on_a_rule
 `test_arming_failure_after_the_verdict_exits_4_and_keeps_the_verdict`),
 not against real GitHub. That `--auto` merges a clean PR at once is read
 from gh's source (modelled in `test_approve_that_makes_the_pr_clean_can_merge_it_at_once`), not run.
+
+On Forgejo, branch protection (created by `tf setup` once the CI workflow is on
+the default branch, from `templates/forgejo-branch-protection.json`) requires
+the same two contexts and sets `apply_to_admins`. Read in the Forgejo source
+(v15.0.11, `routers/api/v1/repo/pull.go` and `services/pull/check.go`, read on
+2026-12-15) and not run (the live token got 403 on the protection routes): the
+merge call passes `force_merge` to the protection check, and only an instance
+administrator, or a repository administrator where `apply_to_admins` is off,
+skips it, so every other API merge, which `tf` never sends with `force_merge`,
+is bound and a push after approval needs a new review there too. An instance
+administrator can still merge with `force_merge`, and nothing pins who sets
+`teamflow/code-review`: every agent shares one `TF_FORGEJO_TOKEN`. Without
+protection (`tf setup` prints a note) `tf` checks the gate and the verdict
+itself, a process control only. The Forgejo verbs are tested against
+`tests/fake_forgejo.py`, which models the API as read from the source and
+observed on one scratch repository (Forgejo 15.0.12) up to a merge, so it is not
+evidence of the server; a real CI pass, protection, `behind` and stacked-PR
+retargeting were not run (PR #363).
 
 ## Cleanup
 When a unit merges: `git worktree remove <path>`, delete the branch, and

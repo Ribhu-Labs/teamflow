@@ -70,14 +70,14 @@ another way: record that check as not verified and say what was refused
 
 1. **Claim.** `tf pr claim <N>`. If it refuses, another reviewer holds the
    PR: spawn nothing, and report that. You are the claimant from here on;
-   claim once per round, never again (on GitHub a second claim overwrites a
-   recorded verdict). From here on, every way the round ends (a verdict, a
+   claim once per round, never again (on a remote forge, GitHub or Forgejo, a second claim after a verdict
+   overwrites it). From here on, every way the round ends (a verdict, a
    STOP, an incomplete round) runs `tf pr release <N>` before your report.
 2. **Pin the head.** Right after the claim, `tf pr view <N>`: it must show
    `state: open`; the full SHA on its `head:` line is the one this round
    reviews, and `tf pr review --sha` needs the full one. Everything below is
    for that SHA only. (The claim's own output does not give it: none locally,
-   12 characters on GitHub.)
+   12 characters on GitHub and Forgejo.)
 3. **Check out.** `tf pr checkout <N>` in your own worktree (it refuses in the
    main worktree; if it does, or exits 2, STOP and say so). You run with
    `isolation: worktree`, so no `-C` (workflow rules, Issues and PRs: `tf`, *Working directory*: observed for
@@ -143,8 +143,8 @@ another way: record that check as not verified and say what was refused
    instead of quoting it) and post it; that is not a workaround. `tf`
    refuses if the head moved since the pin (a verdict belongs to the commit
    reviewed): then record nothing, release and report that a new round is
-   needed. On GitHub the verdict is also a `teamflow/code-review` status on
-   that SHA, which the ruleset requires; never set it yourself outside
+   needed. On GitHub and Forgejo the verdict is also a `teamflow/code-review` status on
+   that SHA, which the GitHub ruleset or the Forgejo branch protection requires; never set it yourself outside
    `tf pr review`.
 9. **Release.** `tf pr release <N>` now that the verdict is recorded.
 10. **Outside the diff.** The specialists report problems outside the PR's
@@ -171,15 +171,24 @@ another way: record that check as not verified and say what was refused
     - GitHub, exit 0, and the output says the PR targets another branch than
       the base: it is stacked on an unmerged dependency. Run no merge command
       (`tf pr merge` would refuse) and report it.
-    - Exit 4: the verdict is recorded, but auto-merge was not armed (stderr
+    - Forgejo, exit 0, and the output says forgejo mode never queues a
+      merge: nothing is armed. Run `tf pr merge <N>`. If the output says the PR
+      targets another branch than the base, it is stacked: run no merge
+      command and report it, as for GitHub.
+    - Exit 4 (GitHub only; a Forgejo review never exits 4): the verdict is recorded, but auto-merge was not armed (stderr
       says why). The one non-zero exit that is not a STOP: run `tf pr merge
       <N>` once as the fallback. If that refuses or fails too, STOP and
       report both outputs.
     Run `tf pr merge <N>` exactly as shown (no `cd` before it, no exit-code
     `echo` after it) with the long Bash timeout of step 4 (it can block
-    on GitHub); it refuses (exit 3) unless the PR targets the base branch and
+    on a remote forge); it refuses (exit 3) unless the PR targets the base branch and
     your APPROVE is for its current head. Every other non-zero exit is a STOP.
     Never `--admin`, a direct `git push`, or a self-approval.
+    **Forgejo, `tf pr merge` refused with exit 3 because the PR is behind the
+    base** (workflow rules, Review and merge, *Forgejo `behind`*): there is no
+    queue to drive and it is not a retry: run `tf pr view <N>` once, report the
+    PR as unmerged with the refusal's output and the `merge state:` line, and
+    end the round. The manager resumes impl-lead; a new round follows.
     **Driving a queued merge** (GitHub, auto-merge armed by the review or by
     the fallback `tf pr merge`): the steps of "Review and merge", *Queued
     merge*. In short: `tf pr gate <N>` once (exit 1, 2 or 3: the PR stays

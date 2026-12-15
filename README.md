@@ -56,6 +56,14 @@ where the two differ, the workflow rules win. How to run it is in
 [docs/running.md](docs/running.md), which also records that per-PR review and
 the optional loop were read in the rules, not run live.
 
+Issues and PRs live in one of three
+forges, set by `forge` in `.claude/teamflow.json`: `local` (the default), `github`
+or `forgejo` ([docs/forge-modes.md](docs/forge-modes.md); setup in
+[docs/setup.md](docs/setup.md)). Forgejo mode was written from the Forgejo
+v15.0.11 source and tested against a fake, plus one run on a scratch
+repository (Forgejo 15.0.12) up to a merge: a real CI pass, branch
+protection and `behind` were not run.
+
 ## License
 
 Copyright 2026 Ashish Kansara. Licensed under the Apache License, Version 2.0; see [LICENSE](LICENSE).

@@ -1,6 +1,6 @@
-# Local or GitHub
+# Local, GitHub or Forgejo
 
-Agents reach Issues and PRs only through `tf`, which works in one of two
+Agents reach Issues and PRs only through `tf`, which works in one of three
 modes, set by `forge` in `.claude/teamflow.json`:
 
 - **`local` (default).** No forge and no `gh` needed. Issues and PRs are
@@ -27,6 +27,28 @@ modes, set by `forge` in `.claude/teamflow.json`:
   pending, GitHub is expected to refuse the direct merge too (exit 1, where the
   old path queued it); read, not observed, and the fake `gh` does not model it.
 
+- **`forgejo` (opt-in).** Issues and PRs live on a Forgejo server, reached
+  over its REST API (`/api/v1`) with Python's standard library: no CLI is
+  needed. The server is `forgejo_url` in `.claude/teamflow.json`, the
+  repository is the owner/repo path of the configured remote, and the token
+  comes only from the environment variable `TF_FORGEJO_TOKEN`. Like GitHub, a
+  `teamflow/code-review` commit status on the head is the claim and the
+  verdict, a COMMENT review carries the verdict text, and CI's commit statuses
+  replace review-lead's second gate run: `tf pr gate` reads the base branch
+  protection's required contexts and the `gate / gate (pull_request)` status
+  (from `templates/forgejo-ci.yml`), and a missing one is exit 2 after the
+  wait. `tf pr review` arms nothing. `tf pr merge` waits for CI like `tf pr
+  gate`, checks the verdict, then merges at once, pinned to the reviewed head
+  and with the merged branch deleted so the server retargets stacked PRs; it
+  never queues an auto-merge, which stores no head and survives a push (read in
+  the Forgejo source). A refused merge is exit 3, including one refused
+  because the PR is behind the base. Branch protection, created by `tf
+  setup`, makes the server require both contexts; read from the source, not
+  run, it binds API merges that do not set `force_merge`, an instance
+  administrator can still force one, and every agent shares one token, so
+  nothing proves who set `teamflow/code-review`. Without the protection `tf`
+  checks the gate and the verdict itself, a process control as in local mode.
+
 To adopt GitHub mode, run `tf setup --forge github` (see [setup.md](setup.md)). The ruleset
 requires the CI gate, so `tf setup` creates it only once
 `.github/workflows/gate.yml` is on the default branch: after the setup PR
@@ -34,24 +56,63 @@ merges, run `tf setup --forge github --apply` once more from the main
 worktree. Rulesets need a public repository or a paid plan; without them
 `tf setup` says so and GitHub mode runs unenforced.
 
+To adopt Forgejo mode, run `tf setup --forge forgejo --url <server URL>` (see
+[setup.md](setup.md) and the `teamflow:setup` skill). It needs `TF_FORGEJO_TOKEN`
+in the environment of the session that runs `tf`: set it in a shell profile,
+or in the `env` block of the untracked `.claude/settings.local.json`, never in
+the committed `.claude/settings.json` (that this reaches every agent's `tf` is
+not verified). Scopes: `write:issue` (issues, labels) and `write:repository` (pull
+requests, statuses, merges); a token with no scope is unsupported (Forgejo's
+v15.0 token-scope page, read on 2026-12-15). The branch protection routes also
+need the token's user to be a repository admin (`routers/api/v1/api.go` at
+v15.0.11, read on 2026-12-15, not run: the live token got 403 there). The URL must be
+`https://`, with a publicly trusted certificate; plain `http://` is refused
+unless the host is loopback, and `SSL_CERT_FILE` is honoured only as far as
+Python's default TLS context honours it (not tested with a self-signed CA).
+`tf setup` writes `.forgejo/workflows/gate.yml`, whose `runs-on` must name a
+runner label your instance has. As on GitHub, it creates the branch protection
+only once that workflow is on the default branch: after the setup PR merges,
+run `tf setup --forge forgejo --apply` once more from the main worktree. If the
+token may not manage branch protection (403), `tf setup` says so and Forgejo
+mode runs unenforced. A missing token or URL, a remote without an owner/repo
+path, or an unreachable server makes every `tf` command stop with exit 2, with
+no fallback to local.
+
+**What was run on Forgejo.** `tf` was written from the Forgejo v15.0.11 source
+and the instance's swagger as read at research time (it reported 15.0.11; the
+`v15.0.12` that `bin/tf`'s docstring names for the swagger is not traced to any
+source in #177 to #180), and its tests use `tests/fake_forgejo.py`, a model of
+that reading, which is not evidence of a server. On 2026-12-09, against one
+scratch repository on Forgejo 15.0.12, with a token: `tf setup` (13 labels
+created, three files written), every `tf issue` verb, and `tf pr` create,
+list, view, checks, claim, review, comments, gate and merge (PR #363's "Live
+runs"; the merge ran against a `gate` status posted by hand, because the
+scratch repository's CI never went green). Not run: branch protection (the
+token got 403), a real CI pass, several required contexts, a 405 or 409 merge
+refusal, `behind`, stacked-PR retargeting, the closing keyword after a merge,
+and the log of a failed Actions job (`tf pr checks` prints the link and says
+no log is available, since no API for it was found).
+
 On GitHub, `tf pr gate` judges every required check and also the `gate` check, so a red
 `gate` fails it whichever checks are required (no `gate` check at all is exit 2). It and `tf pr merge` can wait for CI (`tf pr review`
 has no wait, read in `bin/tf`), bounded by
 `TF_GATE_WAIT` and polled every `TF_GATE_POLL`; if your CI takes long, see
 `tf --help` for both settings and how long the wait can run.
 
-Three read-only commands work in both modes: `tf pr checks N` (the checks, and the
+Three read-only commands work in every mode: `tf pr checks N` (the checks, and the
 failed-step log of a red one; locally the tail of a fresh `scripts/gate.sh` run),
 `tf pr comments N` and `tf pr list --state open|closed|merged|all`. Against real
 GitHub they were not run: the tests use the fake `gh` (`gh run view --log-failed`
 and the `comments` and `reviews` fields of `gh pr view --json` were read from
-`gh` 2.106.0's help, not run on a PR).
+`gh` 2.106.0's help, not run on a PR). On Forgejo, `tf pr checks` and `tf pr list`
+ran against the scratch repository, `tf pr comments` showed the COMMENT review
+(PR #363).
 
-`tf mode` then prints `github`. If `gh` is missing, logged out, or the
-remote isn't GitHub, every `tf` command stops with exit 2 rather than
-falling back to local.
+`tf mode` then prints `github` (`forgejo` in Forgejo mode). If `gh` is
+missing, logged out, or the remote isn't GitHub, every `tf` command stops with
+exit 2 rather than falling back to local.
 
-If your token for the repository is kept in a variable not named `GH_TOKEN`,
+This section is GitHub only: if your token for the repository is kept in a variable not named `GH_TOKEN`,
 override `GH_TOKEN` for one command (never write the token itself in the
 command; it would land in your shell history):
 
