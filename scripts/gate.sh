@@ -102,9 +102,26 @@ missing_claude() {
     echo "gate: claude is not installed; CI must install it to validate the plugin" >&2
     return 1
 }
+# Claude Code 2.1.345 warns that claude.ai refuses a plugin with a bin/ folder.
+# teamflow ships tf and teamflow-config from bin/ (agents need them on PATH), so
+# that one warning is accepted (#365); any other warning or error still fails.
+# Relies on the validator's wording ("Found N warning:" then "bin: claude.ai
+# refuses"); it may change between Claude Code releases, and then the gate fails.
+# shortcut: a warning listed under another heading is not seen, upgrade if one appears.
+validate_plugin() {
+    local out
+    claude plugin validate --strict "$@" && return 0
+    out=$(claude plugin validate "$@" 2>&1) || { echo "$out"; return 1; }
+    echo "$out"
+    echo "$out" | awk '
+        /^⚠ Found [0-9]+ warnings?:$/ { on = 1; next }
+        on && /^[^ ]/ { on = 0 }
+        on && /^  ❯ / { n++; if ($0 ~ /^  ❯ bin: claude\.ai refuses a plugin with files in its bin\/ folder/) b++ }
+        END { exit !(b > 0 && b == n) }'
+}
 if command -v claude >/dev/null 2>&1; then
-    step "plugin validates" claude plugin validate --strict .claude-plugin/plugin.json
-    step "marketplace validates" claude plugin validate --strict .
+    step "plugin validates" validate_plugin .claude-plugin/plugin.json
+    step "marketplace validates" validate_plugin .
 elif [ -n "${CI:-}" ]; then
     step "plugin validates" missing_claude
     step "marketplace validates" missing_claude
