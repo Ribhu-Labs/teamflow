@@ -30,7 +30,11 @@ Forgejo mode needs `TF_FORGEJO_TOKEN` in the environment of the session that
 runs `tf` (never in a committed file: not `.claude/settings.json`, not
 `.claude/teamflow.json`). Put it in a shell profile, or in the `env` block of
 the untracked `.claude/settings.local.json` (that this reaches every agent's
-`tf` is not verified: not checked against Claude Code's docs, not run). The
+`tf` is not verified: not checked against Claude Code's docs, not run). `tf
+setup` does not gitignore `.claude/settings.local.json`: check with `git
+check-ignore -v .claude/settings.local.json` that it is ignored before you
+put a token there (it is on the maintainer's machine, through a global git
+ignore), or a broad `git add` commits the token. The
 token needs the scopes `write:issue` (Issues, comments, labels) and
 `write:repository` (PRs, merges, statuses, repository files and settings); a
 token with no scope is unsupported (Forgejo's v15.0 token-scope page, read on
@@ -114,5 +118,8 @@ Each check is cheap and catches a different failure:
    specialists review it, records the one verdict and arms or runs the merge
    (workflow skill, Review and merge). This path has not been run live.
 
-Afterwards remove leftover worktrees (`git worktree list`) and the
-`worktree-agent-*` branches that isolated subagents leave behind.
+Afterwards clear the worktrees and `worktree-agent-*` branches that isolated
+subagents leave behind: run `tf worktree`, read the list, then
+`tf worktree --apply`. A repository that ran teamflow before review agents
+returned HEAD has a backlog; the same two commands clear it once (workflow
+skill, Cleanup).

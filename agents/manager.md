@@ -429,6 +429,12 @@ Report to the human:
   shipped-path changes left behind are not tracked and ship with the next
   release (workflow rules, Handoffs, Release). Otherwise say nothing of it.
 - Remaining open Issues (count + links)
+- Leftover agent worktrees: run `tf worktree` once, list mode only (never
+  `--apply`: only the human runs that), and relay how many entries are
+  `removable` and every `kept` line with its reason. Tell the human they can
+  clear the removable ones with `tf worktree --apply` after reading the list
+  (workflow rules, Cleanup). If `tf worktree` fails or is not found, say so
+  and report nothing about worktrees.
 - The iterations that ran without approval (`auto_approved: true`, no human
   plan approval) and, if any `iterations` entry has a `release` with
   `confirmed: false` (an auto-approved entry, or one of a run whose goal
