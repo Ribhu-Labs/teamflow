@@ -1,0 +1,9 @@
+{
+  "enable_status_check": true,
+  "status_check_contexts": ["gate / gate (pull_request)", "teamflow/code-review"],
+  "required_approvals": 0,
+  "block_on_outdated_branch": true,
+  "dismiss_stale_approvals": true,
+  "enable_push": false,
+  "apply_to_admins": true
+}

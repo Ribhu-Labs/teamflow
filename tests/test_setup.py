@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from test_tf import FAKE_GH, TF, git, sh
+from test_tf import FAKE_GH, FORGEJO_TOKEN, TF, FakeForgejo, fresh_state, git, sh
 
 TEMPLATES = Path(TF).resolve().parents[1] / "templates"
 
@@ -183,6 +183,90 @@ class Setup(unittest.TestCase):
                       env=self.fake_gh_env(rulesets_forbidden=True, remote_files=[".github/workflows/gate.yml"]))
         self.assertIn("rulesets unavailable", out)
         self.assertNotIn("rulesets", json.loads(self.state.read_text()))
+
+    def forgejo_repo(self, **state):
+        """origin is a bare repository at <tmp>/forge/me/repo.git; Forgejo is tests/fake_forgejo.py (read from source, never a live server)."""
+        bare = Path(self.tmp.name) / "forge" / "me" / "repo.git"
+        bare.mkdir(parents=True)
+        git("init", "-q", "--bare", "-b", "main", cwd=bare)
+        git("remote", "add", "origin", str(bare), cwd=self.repo)
+        self.state = Path(self.tmp.name) / "forgejo-state.json"
+        self.state.write_text(json.dumps({**fresh_state(), "labels": ["type:bug"], **state}))
+        fake = FakeForgejo(self.state, bare)
+        self.addCleanup(fake.stop)
+        self.url = fake.url
+        return {"TF_FORGEJO_TOKEN": FORGEJO_TOKEN, "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1"}
+
+    def fj_state(self):
+        return json.loads(self.state.read_text())
+
+    def posts(self, suffix):
+        return [r["body"] for r in self.fj_state()["requests"] if r["method"] == "POST" and r["path"].endswith(suffix)]
+
+    def test_forgejo_dry_run_changes_nothing_and_writes_nothing_to_the_server(self):
+        env = self.forgejo_repo()
+        before = self.tree()
+        out = self.tf("--forge", "forgejo", "--url", self.url, env=env)
+        for text in ("would create .forgejo/workflows/gate.yml from templates/forgejo-ci.yml", "would create label severity:high",
+                     "would create .claude/teamflow.json", "dry run: nothing changed"):
+            self.assertIn(text, out)
+        self.assertEqual(self.tree(), before)
+        self.assertEqual({r["method"] for r in self.fj_state()["requests"]}, {"GET"})
+
+    def test_forgejo_apply_writes_the_files_and_creates_the_missing_labels(self):
+        env = self.forgejo_repo()
+        out = self.tf("--forge", "forgejo", "--url", self.url, "--apply", env=env)
+        self.assertEqual((self.repo / ".forgejo" / "workflows" / "gate.yml").read_text(), (TEMPLATES / "forgejo-ci.yml").read_text())
+        for target in ("scripts/gate.sh", ".github/pull_request_template.md"):
+            self.assertTrue((self.repo / target).is_file(), target)
+        self.assertFalse((self.repo / ".github" / "workflows").exists())  # github's workflow is not this forge's
+        self.assertEqual(json.loads((self.repo / ".claude" / "teamflow.json").read_text()),
+                         {"forge": "forgejo", "remote": "origin", "forgejo_url": self.url})
+        labels = self.fj_state()["labels"]
+        self.assertIn("severity:high", labels)
+        self.assertEqual(labels.count("type:bug"), 1)  # an existing label is not recreated
+        self.assertEqual(self.posts("/labels")[0], {"name": "severity:high", "color": "#ededed"})  # the swagger requires a color
+        self.assertIn("later: branch protection for 'main' waits until .forgejo/workflows/gate.yml is on the default branch", out)
+        self.assertEqual(self.posts("/branch_protections"), [])
+        head = git("rev-parse", "HEAD", cwd=self.repo)
+        self.assertEqual(git("rev-parse", "HEAD", cwd=self.repo), head)  # never commits
+
+    def test_forgejo_creates_the_branch_protection_from_the_template_once_the_workflow_is_on_the_default_branch(self):
+        env = self.forgejo_repo(remote_files=[".forgejo/workflows/gate.yml"])
+        self.tf("--forge", "forgejo", "--url", self.url, "--apply", env=env)
+        rule = json.loads((TEMPLATES / "forgejo-branch-protection.json").read_text())
+        self.assertEqual(self.posts("/branch_protections"), [{**rule, "rule_name": "main"}])
+        self.assertEqual(rule["status_check_contexts"], ["gate / gate (pull_request)", "teamflow/code-review"])
+        self.assertNotIn("rule_name", rule)
+        out = self.tf("--forge", "forgejo", "--apply", env=env)  # idempotent; the URL is read from the config setup wrote
+        self.assertIn("ok: branch protection for 'main' exists", out)
+        self.assertEqual(len(self.posts("/branch_protections")), 1)
+        self.assertNotIn("create", out)
+
+    def test_forgejo_without_admin_rights_reports_unenforced_not_fatal(self):
+        env = self.forgejo_repo(remote_files=[".forgejo/workflows/gate.yml"], protections_forbidden=True)
+        out = self.tf("--forge", "forgejo", "--url", self.url, "--apply", env=env)
+        self.assertIn("note: branch protection unavailable (403", out)
+        self.assertIn("unenforced", out)
+        self.assertEqual(self.posts("/branch_protections"), [])
+        self.assertTrue((self.repo / ".forgejo" / "workflows" / "gate.yml").is_file())
+
+    def test_forgejo_checks_url_token_and_server_before_writing_anything(self):
+        env = self.forgejo_repo()
+        before = self.tree()
+        cases = [(["--url", self.url], {"TF_FORGEJO_TOKEN": ""}, "TF_FORGEJO_TOKEN"),
+                 ([], {}, "--url"),
+                 (["--url", "http://git.example.com"], {}, "cleartext"),
+                 (["--url", "http://127.0.0.1:1"], {}, "cannot reach")]
+        for args, extra, text in cases:
+            with self.subTest(args=args, extra=extra):
+                self.assertIn(text, self.tf("--forge", "forgejo", "--apply", *args, env={**env, **extra}, code=2))
+                self.assertEqual(self.tree(), before)
+        self.assertEqual(self.fj_state()["requests"], [])  # even the token-less and cleartext cases sent nothing
+        git("remote", "set-url", "origin", "nowhere", cwd=self.repo)
+        self.assertIn("owner/repo", self.tf("--forge", "forgejo", "--apply", "--url", self.url, env=env, code=2))
+        self.assertEqual(self.tree(), before)
+        self.assertIn("--url is for --forge forgejo", self.tf("--forge", "github", "--url", self.url, env=env, code=2))
 
 
 if __name__ == "__main__":
