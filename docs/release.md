@@ -45,4 +45,12 @@ What follows is what a human does.
   `tf pr merge` paths for a ruleset lacking a context or unreadable are also
   tested only against the fake `gh`.
 
+- **Forgejo mode, tested against a fake.** `tf` on Forgejo was written from the
+  v15.0.11 source and tested against `tests/fake_forgejo.py`; one run on
+  2026-12-09 on one scratch repository (Forgejo 15.0.12) covered setup labels,
+  every `tf issue` verb and `tf pr` up to a merge (PR #363). Unverified: a real
+  CI pass, branch protection, `behind`, stacked-PR retargeting; the workflow
+  rules' `behind` path for Forgejo (`skills/workflow/SKILL.md`, *Forgejo
+  `behind`*) has not been run.
+
 No tag, changelog or extra gate step is needed; `git log` is the record.

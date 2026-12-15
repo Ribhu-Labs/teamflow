@@ -61,7 +61,7 @@ mode (below).
      PR body shows it failing before the change; where you can, confirm it by
      running the test against the base branch's code in a scratch worktree
      (`git worktree add --detach <path> <base ref>`; the base ref is
-     `teamflow-config base`, or on GitHub `teamflow-config remote` and
+     `teamflow-config base`, or on a remote forge (`github` or `forgejo`) `teamflow-config remote` and
      `teamflow-config base` joined by a slash; remove it afterwards). If a
      step is refused, read the base's source and say the red was confirmed by
      reading, not by running. Missing red/green on a testable change is a

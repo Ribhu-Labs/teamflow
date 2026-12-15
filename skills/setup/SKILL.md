@@ -3,7 +3,7 @@ name: setup
 description: >
   Set a repository up for teamflow, or check that a teamflow setup works.
   Use when teamflow is enabled in a repository that has no
-  .claude/teamflow.json or scripts/gate.sh, when adopting GitHub mode, or
+  .claude/teamflow.json or scripts/gate.sh, when adopting GitHub or Forgejo mode, or
   before a first pipeline run.
 ---
 
@@ -23,7 +23,27 @@ cd ../<repo>-setup
 ```bash
 tf setup                      # local mode: no forge needed
 tf setup --forge github       # GitHub mode; remote: --remote, else teamflow.json, else origin
+tf setup --forge forgejo --url <server URL>   # Forgejo mode; --url, else forgejo_url in teamflow.json
 ```
+
+Forgejo mode needs `TF_FORGEJO_TOKEN` in the environment of the session that
+runs `tf` (never in a committed file: not `.claude/settings.json`, not
+`.claude/teamflow.json`). Put it in a shell profile, or in the `env` block of
+the untracked `.claude/settings.local.json` (that this reaches every agent's
+`tf` is not verified: not checked against Claude Code's docs, not run). The
+token needs the scopes `write:issue` (Issues, comments, labels) and
+`write:repository` (PRs, merges, statuses, repository files and settings); a
+token with no scope is unsupported (Forgejo's v15.0 token-scope page, read on
+2026-12-15). Creating the branch protection also needs the token's user to be
+a repository admin (`routers/api/v1/api.go` at v15.0.11, read on 2026-12-15,
+not run). The live run on Forgejo 15.0.12 used one token whose scopes were not
+recorded, and it got 403 on the branch protection routes. The URL must be `https://` with a publicly
+trusted certificate; `tf` refuses plain `http://` unless the host is loopback,
+and has no way to turn certificate checks off (`SSL_CERT_FILE` and
+`SSL_CERT_DIR` are honoured by the default TLS context, a reading of `bin/tf`;
+a self-signed setup is not tested). The server URL is never built into `tf`:
+it is `forgejo_url`. `tf setup` uses the repository path of the remote
+(`owner/repo`) whatever its host.
 
 Without `--apply` it is a dry run: it prints `would ...` for each change
 and `ok: ...` for what is already in place, and changes nothing.
@@ -33,12 +53,22 @@ and `ok: ...` for what is already in place, and changes nothing.
 ```bash
 tf setup --apply
 tf setup --forge github --apply
+tf setup --forge forgejo --url <server URL> --apply
 ```
 
 GitHub mode creates labels, turns on auto-merge and deletion of merged
 branches, and (once the CI workflow is on the default branch) creates the
 `teamflow: reviewed and gated` ruleset on the shared repository. Those are visible to everyone with access: get the
 human's explicit go-ahead before running `--apply` with `--forge github`.
+
+Forgejo mode creates labels on the shared repository and, once the CI
+workflow is on the default branch, a branch protection for the base branch
+(requiring `gate / gate (pull_request)` and `teamflow/code-review`). It also
+writes `.forgejo/workflows/gate.yml`, whose `runs-on` must match a label of a
+runner your instance has, or the job waits forever. Get the human's explicit
+go-ahead before running `--apply` with `--forge forgejo` too. If the token may
+not read or create the branch protection (403), setup says so and Forgejo mode
+runs unenforced, with `tf` checking the gate and the verdict itself.
 
 `tf setup` never overwrites a file and never commits. Running it again is
 safe and changes nothing that is already in place. On a private repository
@@ -48,7 +78,9 @@ runs unenforced, with `tf` checking the gate and the verdict itself.
 ## 3. Finish by hand
 
 1. Add the project's lint and test steps to `scripts/gate.sh`, and in GitHub
-   mode the toolchain to `.github/workflows/gate.yml`. Make the gate green:
+   mode the toolchain to `.github/workflows/gate.yml` (in Forgejo mode
+   `.forgejo/workflows/gate.yml`, and set its `runs-on` to a runner label of
+   your instance). Make the gate green:
    on a red base branch every review fails.
 2. Commit the files on the setup branch and merge it the way the repository
    merges today (a GitHub PR, or a local merge). This one merge happens
@@ -57,6 +89,9 @@ runs unenforced, with `tf` checking the gate and the verdict itself.
    only once `.github/workflows/gate.yml` is on the default branch; until
    then it prints `later: ...`. After the setup branch merges, update the
    main worktree and run `tf setup --forge github --apply` there once more.
+   Forgejo mode: the same, with `.forgejo/workflows/gate.yml` and
+   `tf setup --forge forgejo --apply` (the URL is now in
+   `.claude/teamflow.json`).
 4. Start the manager (`docs/running.md`, "Run").
 
 ## 4. Check that it works

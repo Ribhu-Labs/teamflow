@@ -120,7 +120,8 @@ error line; never retry, force, remove or clean.
 Its PR targets the dependency's branch (the implementer uses the base branch
 from its brief), so it shows only the dependent unit's own diff. Review in
 dependency order: when the dependency merges, the stacked PR is retargeted
-to the base branch (by `tf` locally, by GitHub otherwise). Only then
+to the base branch (by `tf` locally, by the forge otherwise: GitHub, or Forgejo
+when `tf pr merge` deletes the merged branch). Only then
 report it ready for review (see Review handoff).
 
 ## When all implementers report done
@@ -161,7 +162,8 @@ part, in order. The release unit is never stacked.
    *Unmerged* case: spawn no release unit and report at once. If a unit carrying the bump
    merged, go to step 4 for the version first.
 2. If no unit carries the bump and a merged unit touched a shipped path,
-   update `main`, read `version` (the bump-from reading), and branch the
+   update `main` (on a remote forge, `github` or `forgejo`, run
+   `git pull --ff-only` in the main worktree: units merge remotely), read `version` (the bump-from reading), and branch the
    release unit from `main`, with base branch `main` in the implementer's
    brief:
    ```bash
@@ -202,12 +204,15 @@ the one verdict and arms or runs the merge, in a round the manager starts
      them or with "Release unit".
    - `REQUEST_CHANGES`: resume the implementer with
      `SendMessage(to: "<its agent ID>")` and the blocking findings, wait for
-     its fix (on GitHub it pushes it), then return a new PR-ready report for
+     its fix (on a remote forge, `github` or `forgejo`, it pushes it), then return a new PR-ready report for
      that PR. The manager starts the next round with a fresh review-lead.
-   - `merge state: behind` (workflow rules, Review and merge, *Queued
-     merge* step 2): resume the implementer to merge the base branch into
-     its branch (never rebase or force-push), then return a new PR-ready
-     report; the old verdict was for the old head.
+   - `merge state: behind`: on GitHub, workflow rules, Review and merge,
+     *Queued merge* step 2; on Forgejo, *Forgejo `behind`*, where `tf pr merge`
+     was refused with exit 3 and review-lead reports the PR unmerged because
+     it is behind the base. Confirm it with `tf pr view <N>` (its `merge state:`
+     line), then resume the implementer to merge the base branch into its
+     branch (never rebase or force-push), then return a new PR-ready report;
+     the old verdict was for the old head.
    - Unmerged for another reason (the report says why, for example the gate
      or the queued merge): record the PR as escalated for your final report,
      and its stacked dependents with it.

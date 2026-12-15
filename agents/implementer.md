@@ -77,7 +77,8 @@ scope.
    `tf`", *Command form* and *Working directory*). A quoted heredoc (`<<'EOF'`) leaves the body literal: apostrophes,
    backticks and `$` included. Keep titles free of quotes and backticks. It
    refuses a dirty tree, the base branch, a detached HEAD, or an unedited
-   template, and on GitHub it pushes the branch first.
+   template, and on a remote forge (`tf mode` is `github` or `forgejo`) it
+   pushes the branch first.
 5. Stop and report (your final message; call `SubagentHandback` if you have
    that tool, since plain final text is not delivered): PR number, Issues closed,
    gate result, any caveats. You never spawn a reviewer and never merge or arm
@@ -86,7 +87,7 @@ scope.
 6. If the reviewer requests changes, impl-lead resumes you with the
    findings. Fix every `blocker` and `major` on the same branch (check each
    suggested fix before adopting it), re-run the gate, and report again.
-   When `tf mode` is github, `git -C <worktree-path> push` the fix first; locally the branch is
+   When `tf mode` is not `local`, `git -C <worktree-path> push` the fix first; locally the branch is
    already visible to the reviewer. If the fix changes what the PR body
    states (the gate table, the `Closes` lines), replace the body with
    `tf pr edit <N> --body-file -` and a quoted heredoc, never `gh pr edit`
