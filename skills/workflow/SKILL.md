@@ -616,6 +616,24 @@ rules below are the one statement; the agent prompts point here.
   `tf pr checkout <N>` in its own worktree, confirms `git rev-parse HEAD`
   equals the pinned SHA (else it stops and says so), and reports its findings, graded as in Review findings, to review-lead.
   Specialists review against the Issue and these rules.
+- **Restore HEAD (the one statement; review-lead and the five specialist
+  prompts point here).** `tf pr checkout` detaches HEAD at the PR head, a
+  commit the worktree's start commit lacks. Claude Code removes an isolated
+  subagent's worktree when it ends clean with no commits beyond that start
+  commit, and keeps it otherwise (docs, "Isolate subagents with worktrees";
+  a scratch experiment under `-p` in #371 saw a worktree whose HEAD was back
+  on its branch removed and one left at the PR head kept; not observed in
+  auto mode). So every agent that ran `tf pr checkout` successfully runs
+  `git checkout -` as one plain Bash call, then `git branch --show-current`,
+  as its last command before its final report, on every path that ends after
+  the checkout (a STOP included: a head mismatch, a gate exit 2 or 3, a
+  refused claim). review-lead runs it after the last `tf` command that needs
+  the PR head (`tf pr gate`, `tf pr merge`, the *Queued merge* steps) and
+  after `rm -f .env`. If `git checkout -` fails or the branch name does not
+  start with `worktree-agent-`, the agent says so in its final report and
+  does nothing else: no `--force`, no `git worktree` command, no branch
+  deletion. If the isolation guard refuses `git checkout -`, it reports the
+  refusal and stops, and never reshapes the step to get past it.
 - **Verdict: exactly one `tf pr review` per head per round**, made by
   review-lead after all five specialists have reported, recorded against the
   full head SHA it pinned after the claim (`tf` refuses a head that moved). The
