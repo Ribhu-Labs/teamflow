@@ -1734,6 +1734,141 @@ class ForgejoFlow(unittest.TestCase):
         self.assertEqual(self.ok("pr", "diff", "2", "nothing.txt", cwd=self.rev).strip(), "")
 
 
+class WorktreeCmd(unittest.TestCase):
+    """tf worktree: list, and with --apply remove, the leftovers of isolated subagents (#372)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        base = Path(self.tmp.name)
+        self.main = base / "main"
+        self.main.mkdir()
+        git("init", "-q", "-b", "main", cwd=self.main)
+        (self.main / "app.txt").write_text("v1\n")
+        (self.main / ".gitignore").write_text("__pycache__/\n")
+        git("add", "-A", cwd=self.main)
+        git("commit", "-q", "-m", "init", cwd=self.main)
+        self.agents = self.main / ".claude" / "worktrees"
+        self.agents.mkdir(parents=True)
+        self.sibling = base / "sib"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def agent(self, name, *extra, ref="HEAD"):
+        path = self.agents / f"agent-{name}"
+        git("worktree", "add", "-q", *extra, str(path), ref, cwd=self.main)
+        return path
+
+    def tf(self, *args, cwd=None):
+        return sh(TF, "worktree", *args, cwd=cwd or self.main)
+
+    def branches(self):
+        return git("branch", "--format=%(refname:short)", cwd=self.main).split()
+
+    def test_a_clean_detached_worktree_is_removable_and_goes_only_with_apply(self):
+        path = self.agent("a1", "--detach")
+        git("branch", "worktree-agent-b1", cwd=self.main)
+        before = git("worktree", "list", cwd=self.main), self.branches()
+        dry = self.tf()
+        self.assertEqual(dry.returncode, 0, dry.stderr)
+        self.assertIn(f"worktree {path} (detached): removable", dry.stdout)
+        self.assertIn("branch worktree-agent-b1: removable", dry.stdout)
+        self.assertEqual((git("worktree", "list", cwd=self.main), self.branches()), before)  # nothing changed
+        applied = self.tf("--apply")
+        self.assertEqual(applied.returncode, 0, applied.stdout + applied.stderr)
+        self.assertFalse(path.exists())
+        self.assertNotIn("worktree-agent-b1", self.branches())
+
+    def test_a_worktree_on_its_own_agent_branch_goes_with_the_branch(self):
+        path = self.agent("a2", "-b", "worktree-agent-a2")
+        self.assertEqual(self.tf("--apply").returncode, 0)
+        self.assertFalse(path.exists())
+        self.assertNotIn("worktree-agent-a2", self.branches())
+
+    def test_a_locked_worktree_is_kept(self):
+        path = self.agent("a3", "--detach")
+        git("worktree", "lock", "--reason", "claude agent agent-a3 (pid 1 start 1)", str(path), cwd=self.main)
+        self.assertIn(f"worktree {path} (detached): kept, locked", self.tf().stdout)
+        self.tf("--apply")
+        self.assertTrue(path.exists())
+
+    def test_a_dirty_worktree_and_one_with_untracked_files_are_kept(self):
+        dirty, untracked = self.agent("a4", "--detach"), self.agent("a5", "--detach")
+        (dirty / "app.txt").write_text("changed\n")
+        (untracked / "new.txt").write_text("x\n")
+        out = self.tf().stdout
+        self.assertIn(f"worktree {dirty} (detached): kept, dirty", out)
+        self.assertIn(f"worktree {untracked} (detached): kept, dirty", out)
+        self.tf("--apply")
+        self.assertTrue(dirty.exists() and untracked.exists())
+
+    def test_a_detached_head_holding_a_commit_no_other_branch_holds_is_kept(self):
+        path = self.agent("a6", "--detach")
+        (path / "app.txt").write_text("v2\n")
+        git("commit", "-qam", "work", cwd=path)
+        self.assertIn(f"worktree {path} (detached): kept, unique commits", self.tf().stdout)
+        self.tf("--apply")
+        self.assertTrue(path.exists())
+
+    def test_a_worktree_agent_branch_with_unique_commits_survives_apply_from_a_detached_worktree_on_its_tip(self):
+        first = self.agent("a7", "-b", "worktree-agent-a7")
+        (first / "app.txt").write_text("v2\n")
+        git("commit", "-qam", "work", cwd=first)
+        git("checkout", "-q", "--detach", cwd=first)  # the branch is now free, and `branch -d` from here would pass
+        out = self.tf().stdout
+        self.assertIn("branch worktree-agent-a7: kept, unique commits", out)
+        self.assertIn("(detached): kept, unique commits", out)
+        self.tf("--apply")
+        self.assertIn("worktree-agent-a7", self.branches())
+        self.assertTrue(first.exists())
+
+    def test_a_branch_checked_out_in_a_kept_worktree_is_kept(self):
+        path = self.agent("a8", "-b", "worktree-agent-a8")
+        (path / "new.txt").write_text("x\n")
+        out = self.tf().stdout
+        self.assertIn("branch worktree-agent-a8: kept, checked out", out)
+        self.tf("--apply")
+        self.assertIn("worktree-agent-a8", self.branches())
+
+    def test_a_sibling_worktree_outside_the_agent_prefix_is_kept(self):
+        git("worktree", "add", "-q", "--detach", str(self.sibling), cwd=self.main)
+        other = self.agents / "human"
+        git("worktree", "add", "-q", "--detach", str(other), cwd=self.main)
+        out = self.tf().stdout
+        self.assertIn(f"worktree {self.sibling} (detached): kept, not under the agent prefix", out)
+        self.assertIn(f"worktree {other} (detached): kept, not under the agent prefix", out)
+        self.tf("--apply")
+        self.assertTrue(self.sibling.exists() and other.exists())
+
+    def test_the_dry_run_lists_the_ignored_files_removal_would_delete(self):
+        path = self.agent("a9", "--detach")
+        (path / "__pycache__").mkdir()
+        (path / "__pycache__" / "m.pyc").write_text("x")
+        out = self.tf().stdout
+        self.assertIn(f"worktree {path} (detached): removable", out)
+        self.assertIn("ignored, removal deletes: __pycache__/", out)
+
+    def test_it_refuses_inside_the_agent_worktrees_in_both_modes_and_removes_nothing(self):
+        own, other = self.agent("a10", "--detach"), self.agent("a11", "--detach")
+        for where in (own, self.agents):
+            for args in ((), ("--apply",)):
+                with self.subTest(where=where, args=args):
+                    result = self.tf(*args, cwd=where)
+                    self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                    self.assertIn(".claude/worktrees", result.stderr)
+        self.assertTrue(own.exists() and other.exists())
+
+    def test_it_stops_when_the_main_worktree_is_not_on_the_base_branch(self):
+        git("checkout", "-q", "-b", "other", cwd=self.main)
+        self.assertEqual(self.tf().returncode, 2)
+
+    def test_it_never_passes_a_forcing_flag(self):
+        src = Path(TF).read_text()
+        body = src[src.index("def worktree_cmd"):src.index("def closes")]
+        for flag in ("--force", '"-D"', "unlock", "prune", '"-f"'):
+            self.assertNotIn(flag, body)
+
+
 class Docstrings(unittest.TestCase):
     def test_checks_docstring_says_what_about_gh_is_unverified_and_its_version(self):
         # #48: what `checks()` assumes about `gh pr checks` was read, never run; the docstring must say so
