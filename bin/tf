@@ -4,7 +4,7 @@
     tf [-C PATH] COMMAND ...                     # run COMMAND as if started in the directory PATH (like git -C), so a relative path in a later argument resolves from PATH; PATH must be an existing directory, else exit 2
     tf mode
     tf setup [--forge local|github|forgejo] [--remote R] [--url U] [--apply]   # dry run without --apply; R defaults to the configured remote; U (the Forgejo server URL) is required with forgejo unless forgejo_url is configured
-    tf worktree [--apply]                        # list the leftover .claude/worktrees/agent-* worktrees and worktree-agent-* branches; --apply removes only those holding no work, never forced; refused (exit 2) inside .claude/worktrees/
+    tf worktree [--apply]                        # list the leftover .claude/worktrees/agent-* worktrees and worktree-agent-* branches; --apply removes only those holding no work (a commit only a HEAD reflog holds counts as work), never forced; refused (exit 2) when started inside .claude/worktrees/, also through -C
     tf issue create --title T (--body B | --body-file F) [--label L ...]   # F may be - for stdin
     tf issue list [--label L ...]                # open Issues carrying any label
     tf issue view N
@@ -230,20 +230,27 @@ def worktree_cmd(apply):
 
     Only local git. A worktree goes only if it sits under <main>/.claude/worktrees/agent-, is detached or on its
     own worktree-agent-<id> branch, is not locked, is clean, and its HEAD is held by a non-agent branch or a remote
-    branch. A branch goes only if no kept worktree has it checked out and its tip passes the same test. Never a
-    forcing flag and no change to a lock.
+    branch, and no commit its HEAD reflog still names lies on no such branch either (work a hard reset left behind
+    is kept). A branch goes only if no kept worktree has it checked out and its tip passes the same test. Never a
+    forcing flag and no change to a lock. Refused (exit 2) when the caller started inside <main>/.claude/worktrees/,
+    which `-C` does not hide.
     """
     os.environ["GIT_OPTIONAL_LOCKS"] = "0"  # `git status` must not write to a worktree it only inspects
     records = worktree_records()
     main_tree = records[0]["path"]
     agent_dir = os.path.join(main_tree, ".claude", "worktrees") + os.sep
     # This also keeps the caller's own worktree out of the candidates: it would be inside agent_dir.
-    # shortcut: tf -C <main> from an isolated agent still passes; the prompts, not this check, bar it
-    if (os.path.realpath(os.getcwd()) + os.sep).startswith(os.path.realpath(agent_dir)):
-        raise SetupError("refusing to run inside <main>/.claude/worktrees/; run tf worktree from the main worktree")
+    # PWD is the directory the caller's shell was in; os.chdir (the -C option) leaves it alone, so `tf -C <main>` from an
+    # isolated agent is caught. shortcut: a caller that sets PWD itself, runs `env -i`, or does `cd <main>` first is not;
+    # upgrade to a signal Claude Code sets for isolated agents (none is known)
+    here = os.path.realpath(agent_dir)
+    for where in (os.getcwd(), os.environ.get("PWD") or os.getcwd()):
+        if (os.path.realpath(where) + os.sep).startswith(here):
+            raise SetupError("refusing to run as or from an isolated agent (started inside <main>/.claude/worktrees/); "
+                             "run tf worktree from the main worktree")
 
-    def unique(sha):  # does a commit of sha lie on no non-agent branch and no remote branch?
-        return git("rev-list", "--count", sha, "--not", f"--exclude={AGENT_BRANCH}*", "--branches", "--remotes",
+    def unique(*shas):  # does a commit of any of shas lie on no non-agent branch and no remote branch?
+        return git("rev-list", "--count", *shas, "--not", f"--exclude={AGENT_BRANCH}*", "--branches", "--remotes",
                    cwd=main_tree) != "0"
 
     plan = []  # (description, kind, name, reason it is kept or None, ignored files removal would delete)
@@ -264,6 +271,8 @@ def worktree_cmd(apply):
             why = f"dirty ({len(dirty.splitlines())} entries)"
         elif unique(w["head"]):
             why = "unique commits: HEAD is on no non-agent branch or remote branch"
+        elif (reflog := git("reflog", "show", "--format=%H", "HEAD", cwd=path).split()) and unique(*reflog):
+            why = "unique commits: its HEAD reflog holds a commit on no non-agent branch or remote branch"
         else:
             why = None
             extra = git("ls-files", "--others", "--ignored", "--exclude-standard", "--directory", cwd=path).splitlines()

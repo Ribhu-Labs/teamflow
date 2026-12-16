@@ -784,11 +784,20 @@ Three kinds of worktree, each with one owner:
 the per-unit step above does not. It never removes the main worktree, any
 worktree outside `.claude/worktrees/agent-` (impl-lead's unit worktrees and
 the human's, merged or not: listed as kept, "not under the agent prefix"), a
-locked worktree, or one with changes or commits no other branch holds (read in
-`bin/tf`, `worktree_cmd`; a dry run of it listed this repository's leftovers
-on 2026-12-15, `--apply` was not run). It exits 2 inside `.claude/worktrees/`
-and, with `--apply`, 1 when git refuses a removal. **Rule: an isolated
-agent never runs `tf worktree`.** The `bin/tf` check cannot stop it, because
-`tf -C <main>` gets past that check, and no agent prompt carries the bar: this
-rule is the only one. No agent runs `--apply`, `--force`, `git branch -D`,
+locked worktree, or one with changes or commits no other branch holds, which
+includes a commit only the worktree's own HEAD reflog still names (a hard
+reset leaves one; read in `bin/tf`, `worktree_cmd`, and tested in
+`tests/test_tf.py` against a scratch repository; other per-worktree refs such
+as `refs/bisect` are not checked; a dry run of it listed this repository's
+leftovers on 2026-12-15, before the reflog check, and `--apply` was not run).
+It exits 2 when the caller started inside `.claude/worktrees/`, with or
+without `-C`, and, with `--apply`, 1 when git refuses a removal. **Rule: an
+isolated agent never runs `tf worktree`.** The `bin/tf` check enforces it
+only for a caller whose shell started in an agent worktree: it reads that
+directory from `PWD`, which `-C` does not change, so `tf -C <main>` from there
+is refused (tested with `PWD` set by the test; not run from a real isolated
+agent, so whether Claude Code's Bash tool sets `PWD` to the agent worktree is
+not verified). A caller that sets `PWD` itself or enters the main worktree
+with `cd` first gets past it, and no agent prompt carries the bar: the rule
+still stands. No agent runs `--apply`, `--force`, `git branch -D`,
 `git worktree unlock` or `git worktree prune`.
