@@ -98,7 +98,8 @@ class RestoreHeadAfterCheckout(unittest.TestCase):
         self.assertEqual(len(files), 6, [f.name for f in files])
         for f in files:
             with self.subTest(agent=f.name):
-                self.assertIn("`git checkout -`", f.read_text())
+                # review-lead restores by name: locally `tf pr merge` detaches its worktree.
+                self.assertRegex(f.read_text(), r"`git checkout (-|<that branch>)`")
 
 
 class QuotingCheck(unittest.TestCase):

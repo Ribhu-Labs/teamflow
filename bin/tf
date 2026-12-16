@@ -4,6 +4,7 @@
     tf [-C PATH] COMMAND ...                     # run COMMAND as if started in the directory PATH (like git -C), so a relative path in a later argument resolves from PATH; PATH must be an existing directory, else exit 2
     tf mode
     tf setup [--forge local|github|forgejo] [--remote R] [--url U] [--apply]   # dry run without --apply; R defaults to the configured remote; U (the Forgejo server URL) is required with forgejo unless forgejo_url is configured
+    tf worktree [--apply]                        # list the leftover .claude/worktrees/agent-* worktrees and worktree-agent-* branches; --apply removes only those holding no work, never forced; refused (exit 2) inside .claude/worktrees/
     tf issue create --title T (--body B | --body-file F) [--label L ...]   # F may be - for stdin
     tf issue list [--label L ...]                # open Issues carrying any label
     tf issue view N
@@ -159,16 +160,23 @@ def read_file(path):
         return f.read()
 
 
+def worktree_records():
+    """[{path, branch ref or None, head, detached, locked}] with the main worktree first."""
+    out = []
+    for line in git("worktree", "list", "--porcelain").splitlines():
+        key, _, value = line.partition(" ")
+        if key == "worktree":
+            out.append({"path": value, "branch": None, "head": None, "detached": False, "locked": False})
+        elif out and key in ("branch", "HEAD"):
+            out[-1]["branch" if key == "branch" else "head"] = value
+        elif out and key in ("detached", "locked"):
+            out[-1][key] = True
+    return out
+
+
 def worktrees():
     """[(path, branch ref or None)] with the main worktree first."""
-    out, path = [], None
-    for line in git("worktree", "list", "--porcelain").splitlines():
-        if line.startswith("worktree "):
-            path = line[len("worktree "):]
-            out.append([path, None])
-        elif line.startswith("branch ") and out:
-            out[-1][1] = line[len("branch "):]
-    return [tuple(w) for w in out]
+    return [(w["path"], w["branch"]) for w in worktree_records()]
 
 
 def check_publishable(base):
@@ -212,6 +220,87 @@ def copy_env(main_tree):
         print("tf: copied .env from the main worktree (rm -f .env when done)")
     elif Path(".env.example").is_file():
         raise SetupError(f".env.example exists but {main_tree} has no .env; stop and report")
+
+
+AGENT_BRANCH = "worktree-agent-"
+
+
+def worktree_cmd(apply):
+    """List, and with `apply` remove, the worktrees and branches isolated subagents left behind.
+
+    Only local git. A worktree goes only if it sits under <main>/.claude/worktrees/agent-, is detached or on its
+    own worktree-agent-<id> branch, is not locked, is clean, and its HEAD is held by a non-agent branch or a remote
+    branch. A branch goes only if no kept worktree has it checked out and its tip passes the same test. Never a
+    forcing flag and no change to a lock.
+    """
+    os.environ["GIT_OPTIONAL_LOCKS"] = "0"  # `git status` must not write to a worktree it only inspects
+    records = worktree_records()
+    main_tree = records[0]["path"]
+    agent_dir = os.path.join(main_tree, ".claude", "worktrees") + os.sep
+    # This also keeps the caller's own worktree out of the candidates: it would be inside agent_dir.
+    # shortcut: tf -C <main> from an isolated agent still passes; the prompts, not this check, bar it
+    if (os.path.realpath(os.getcwd()) + os.sep).startswith(os.path.realpath(agent_dir)):
+        raise SetupError("refusing to run inside <main>/.claude/worktrees/; run tf worktree from the main worktree")
+
+    def unique(sha):  # does a commit of sha lie on no non-agent branch and no remote branch?
+        return git("rev-list", "--count", sha, "--not", f"--exclude={AGENT_BRANCH}*", "--branches", "--remotes",
+                   cwd=main_tree) != "0"
+
+    plan = []  # (description, kind, name, reason it is kept or None, ignored files removal would delete)
+    held = {records[0]["branch"]}  # branches checked out in a worktree that stays
+    for w in records[1:]:
+        path, branch = w["path"], w["branch"]
+        agent_id = os.path.basename(path).removeprefix("agent-")
+        extra = []
+        if not path.startswith(agent_dir + "agent-"):
+            why = "not under the agent prefix"
+        elif branch and branch != f"refs/heads/{AGENT_BRANCH}{agent_id}":
+            why = f"on {branch.removeprefix('refs/heads/')}, not {AGENT_BRANCH}{agent_id}"
+        elif w["locked"]:
+            why = "locked"
+        elif not os.path.isdir(path):
+            why = "directory missing"
+        elif dirty := git("status", "--porcelain", cwd=path):
+            why = f"dirty ({len(dirty.splitlines())} entries)"
+        elif unique(w["head"]):
+            why = "unique commits: HEAD is on no non-agent branch or remote branch"
+        else:
+            why = None
+            extra = git("ls-files", "--others", "--ignored", "--exclude-standard", "--directory", cwd=path).splitlines()
+        if why:
+            held.add(branch)
+        plan.append((f"({branch.removeprefix('refs/heads/') if branch else 'detached'})", "worktree", path, why, extra))
+    for line in git("for-each-ref", "--format=%(refname:short) %(objectname)", f"refs/heads/{AGENT_BRANCH}*").splitlines():
+        name, sha = line.split()
+        if f"refs/heads/{name}" in held:
+            why = "checked out in a worktree that stays"
+        elif unique(sha):
+            why = "unique commits: its tip is on no non-agent branch or remote branch"
+        else:
+            why = None
+        plan.append(("", "branch", name, why, []))
+
+    for desc, kind, name, why, extra in plan:
+        print(f"{kind} {name} {desc}".rstrip() + f": {'kept, ' + why if why else 'removable'}")
+        for f in extra:
+            print(f"    ignored, removal deletes: {f}")
+    if not apply:
+        removable = sum(1 for p in plan if not p[3])
+        print(f"tf: dry run, nothing changed; {removable} removable, {len(plan) - removable} kept (--apply removes the removable ones)")
+        return
+    failed = 0
+    for want in ("worktree", "branch"):  # worktrees first: a branch is free only once its worktree is gone
+        for _, kind, name, why, _ in plan:
+            if kind != want or why:
+                continue
+            try:
+                git("worktree", "remove", name) if kind == "worktree" else git("branch", "-d", name, cwd=main_tree)
+                print(f"removed {kind} {name}")
+            except RuntimeError as e:
+                failed += 1
+                print(f"refused {kind} {name}: {e}")
+    if failed:
+        sys.exit(1)
 
 
 def closes(body):
@@ -1513,6 +1602,8 @@ def main():
     c.add_argument("--sha", required=True)
     body_args(c)
 
+    sub.add_parser("worktree").add_argument("--apply", action="store_true")
+
     a = p.parse_args()
     try:
         if a.chdir is not None:
@@ -1521,6 +1612,9 @@ def main():
             os.chdir(a.chdir)
         if a.noun == "setup":
             return setup(a.forge, a.remote, a.apply, a.url)
+        if a.noun == "worktree":
+            config()  # exit 2 unless the main worktree is on the base branch, like every command but setup
+            return worktree_cmd(a.apply)
         f = forge()
         if a.noun == "mode":
             print(f.cfg["forge"])

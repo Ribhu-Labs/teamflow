@@ -627,15 +627,21 @@ rules below are the one statement; the agent prompts point here.
   a scratch experiment under `-p` in #371 saw a worktree whose HEAD was back
   on its branch removed and one left at the PR head kept; not observed in
   auto mode). So every agent that ran `tf pr checkout` successfully runs
-  `git checkout -` as one plain Bash call, then `git branch --show-current`,
+  `git checkout -` (below: review-lead by name) as one plain Bash call, then `git branch --show-current`,
   as its last command before its final report, on every path that ends after
   the checkout (a STOP included: a head mismatch, a gate exit 2 or 3, a
   refused claim). review-lead runs it after the last `tf` command that needs
   the PR head (`tf pr gate`, `tf pr merge`, the *Queued merge* steps) and
-  after `rm -f .env`. If `git checkout -` fails or the branch name does not
-  start with `worktree-agent-`, the agent says so in its final report and
+  after `rm -f .env`, and restores by name, not with `git checkout -`: it
+  records `git branch --show-current` before `tf pr checkout`, because
+  locally `tf pr merge` detaches the caller's worktree at the base tip before
+  it merges (read in `bin/tf`, `merge`; reported by a reviewer from a scratch
+  repo), so `git checkout -` would land detached at the PR tip. The five
+  specialists never merge and use `git checkout -`. If the checkout fails or
+  `git branch --show-current` afterwards does not print a `worktree-agent-`
+  name (review-lead: the recorded one), the agent says so in its final report and
   does nothing else: no `--force`, no `git worktree` command, no branch
-  deletion. If the isolation guard refuses `git checkout -`, it reports the
+  deletion. If the isolation guard refuses the checkout, it reports the
   refusal and stops, and never reshapes the step to get past it.
 - **Verdict: exactly one `tf pr review` per head per round**, made by
   review-lead after all five specialists have reported, recorded against the
