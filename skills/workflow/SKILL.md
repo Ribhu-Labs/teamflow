@@ -787,7 +787,8 @@ the human's, merged or not: listed as kept, "not under the agent prefix"), a
 locked worktree, or one with changes or commits no other branch holds (read in
 `bin/tf`, `worktree_cmd`; a dry run of it listed this repository's leftovers
 on 2026-12-15, `--apply` was not run). It exits 2 inside `.claude/worktrees/`
-and, with `--apply`, 1 when git refuses a removal. Isolated agents never run
-`tf worktree`: the exit-2 refusal does not stop them, because
-`tf -C <main>` gets past that check, so the prompts are what bar it. No agent runs `--apply`, `--force`, `git branch -D`,
+and, with `--apply`, 1 when git refuses a removal. **Rule: an isolated
+agent never runs `tf worktree`.** The `bin/tf` check cannot stop it, because
+`tf -C <main>` gets past that check, and no agent prompt carries the bar: this
+rule is the only one. No agent runs `--apply`, `--force`, `git branch -D`,
 `git worktree unlock` or `git worktree prune`.
