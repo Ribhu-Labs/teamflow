@@ -373,7 +373,7 @@ or a reachable server does the same. Never fall back to local or to raw
 `tf pr checkout` fetches the PR's branch from the configured remote, so PRs
 from forks cannot be reviewed.
 
-Three read-only commands keep these reads inside `tf` (never `gh`), in every
+Four read-only commands keep these reads inside `tf` (never `gh`), in every
 mode:
 - `tf pr checks <N>`: each check of the PR and, for a failed one, its link and the
   last 80 lines of its failed-step log (GitHub: `gh run view --log-failed`; Forgejo: only the link, no log, because no Forgejo API for it was found);
@@ -384,6 +384,9 @@ mode:
 - `tf pr comments <N>`: the PR's conversation, comments and reviews with time,
   author and body, whether the PR is open, closed or merged. A local PR's
   conversation is its recorded reviews; the record keeps no author.
+- `tf worktree` (list only; the human alone adds `--apply`): the leftover agent
+  worktrees and `worktree-agent-*` branches, each `removable` or `kept` with
+  the reason (Cleanup). Local git only, so it works in every mode.
 - `tf pr list --state open|closed|merged|all` (default `open`): with a state
   other than `open` each line ends with the PR's state. Local PRs are only open
   or merged.
@@ -760,5 +763,32 @@ evidence of the server; a real CI pass, protection, `behind` and stacked-PR
 retargeting were not run (PR #363).
 
 ## Cleanup
-When a unit merges: `git worktree remove <path>`, delete the branch, and
-delete leftover `worktree-agent-*` branches.
+Three kinds of worktree, each with one owner:
+- **impl-lead's unit worktrees** (siblings, `../<type>/<n>-<slug>`): impl-lead,
+  when the unit's PR merges. `git worktree remove <path>` (no `--force`), then
+  `git branch -d <branch>` run in the main worktree (never `-D`).
+- **Agent worktrees** (`.claude/worktrees/agent-*`, made for isolated
+  subagents): Claude Code removes one when its agent ends clean with no new
+  commits. Review agents get there by returning HEAD to their own branch
+  before they end (Review and merge, *Restore HEAD*; the evidence and its
+  limit are stated there: a scratch run under `-p` in #371, not observed in
+  auto mode). No teamflow agent removes them.
+- **Stragglers** (an agent killed before its last step, or a repository that
+  ran teamflow before *Restore HEAD*, whose worktrees and `worktree-agent-*`
+  branches were never cleared): `tf worktree` lists them, with a `removable`
+  or `kept` verdict and the reason, and changes nothing. Only the human runs
+  `tf worktree --apply`, after reading the list. The manager runs the list
+  once when it reports a batch (`agents/manager.md`) and relays it.
+
+`tf worktree` is the one command that touches `worktree-agent-*` branches, so
+the per-unit step above does not. It never removes the main worktree, any
+worktree outside `.claude/worktrees/agent-` (impl-lead's unit worktrees and
+the human's, merged or not: listed as kept, "not under the agent prefix"), a
+locked worktree, or one with changes or commits no other branch holds (read in
+`bin/tf`, `worktree_cmd`; a dry run of it listed this repository's leftovers
+on 2026-12-15, `--apply` was not run). It exits 2 inside `.claude/worktrees/`
+and, with `--apply`, 1 when git refuses a removal. **Rule: an isolated
+agent never runs `tf worktree`.** The `bin/tf` check cannot stop it, because
+`tf -C <main>` gets past that check, and no agent prompt carries the bar: this
+rule is the only one. No agent runs `--apply`, `--force`, `git branch -D`,
+`git worktree unlock` or `git worktree prune`.

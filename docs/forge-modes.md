@@ -61,7 +61,10 @@ To adopt Forgejo mode, run `tf setup --forge forgejo --url <server URL>` (see
 in the environment of the session that runs `tf`: set it in a shell profile,
 or in the `env` block of the untracked `.claude/settings.local.json`, never in
 the committed `.claude/settings.json` (that this reaches every agent's `tf` is
-not verified). Scopes: `write:issue` (issues, labels) and `write:repository` (pull
+not verified). `tf setup` does not gitignore `.claude/settings.local.json`:
+check it is ignored (`git check-ignore -v .claude/settings.local.json`) before
+you put a token there; on the maintainer's machine it is, through a global git
+ignore. Scopes: `write:issue` (issues, labels) and `write:repository` (pull
 requests, statuses, merges); a token with no scope is unsupported (Forgejo's
 v15.0 token-scope page, read on 2026-12-15). The branch protection routes also
 need the token's user to be a repository admin (`routers/api/v1/api.go` at
