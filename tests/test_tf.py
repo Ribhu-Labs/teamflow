@@ -1759,8 +1759,11 @@ class WorktreeCmd(unittest.TestCase):
         git("worktree", "add", "-q", *extra, str(path), ref, cwd=self.main)
         return path
 
-    def tf(self, *args, cwd=None):
-        return sh(TF, "worktree", *args, cwd=cwd or self.main)
+    def tf(self, *args, cwd=None, dash_c=None, caller=None):
+        # PWD is what the shell would have set: subprocess keeps the test runner's own
+        where = cwd or self.main
+        cmd = (TF, "-C", str(dash_c)) if dash_c else (TF,)
+        return sh(*cmd, "worktree", *args, cwd=where, env={"PWD": str(caller or where)})
 
     def branches(self):
         return git("branch", "--format=%(refname:short)", cwd=self.main).split()
@@ -1857,6 +1860,29 @@ class WorktreeCmd(unittest.TestCase):
                     self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
                     self.assertIn(".claude/worktrees", result.stderr)
         self.assertTrue(own.exists() and other.exists())
+
+    def test_a_worktree_whose_head_reflog_holds_a_commit_no_branch_reaches_is_kept(self):
+        # #378: commit, then reset --hard: HEAD is back on main, a status is clean, only the reflog holds the work
+        lost, plain = self.agent("a12", "--detach"), self.agent("a13", "--detach")
+        (lost / "app.txt").write_text("v2\n")
+        git("commit", "-qam", "work", cwd=lost)
+        git("reset", "-q", "--hard", "HEAD~1", cwd=lost)
+        self.assertIn(f"worktree {lost} (detached): kept, unique commits", self.tf().stdout)
+        self.assertIn(f"worktree {plain} (detached): removable", self.tf().stdout)
+        self.tf("--apply")
+        self.assertTrue(lost.exists())
+        self.assertFalse(plain.exists())
+
+    def test_it_refuses_when_the_caller_is_an_isolated_agent_even_through_dash_c_to_the_main_worktree(self):
+        # #379: the caller's directory is what counts, not the one -C moves to
+        own = self.agent("a14", "--detach")
+        for args in ((), ("--apply",)):
+            with self.subTest(args=args):
+                result = self.tf(*args, cwd=own, dash_c=self.main)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn("isolated agent", result.stderr)
+        self.assertTrue(own.exists())
+        self.assertEqual(self.tf(cwd=self.sibling.parent, dash_c=self.main, caller=self.main).returncode, 0)
 
     def test_it_stops_when_the_main_worktree_is_not_on_the_base_branch(self):
         git("checkout", "-q", "-b", "other", cwd=self.main)
