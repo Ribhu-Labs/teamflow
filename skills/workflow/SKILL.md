@@ -781,10 +781,13 @@ Three kinds of worktree, each with one owner:
   once when it reports a batch (`agents/manager.md`) and relays it.
 
 `tf worktree` is the one command that touches `worktree-agent-*` branches, so
-the per-unit step above does not. It never removes the main worktree, a unit
-worktree before its PR merges, a locked worktree, or one with changes or
-commits no other branch holds (as specified in #372, which adds the command).
-Isolated agents never run `tf worktree`: it refuses inside
-`.claude/worktrees/`, but `tf -C <main>` gets past that check, so the prompts
-are what bar it. No agent runs `--apply`, `--force`, `git branch -D`,
+the per-unit step above does not. It never removes the main worktree, any
+worktree outside `.claude/worktrees/agent-` (impl-lead's unit worktrees and
+the human's, merged or not: listed as kept, "not under the agent prefix"), a
+locked worktree, or one with changes or commits no other branch holds (read in
+`bin/tf`, `worktree_cmd`; a dry run of it listed this repository's leftovers
+on 2026-12-15, `--apply` was not run). It exits 2 inside `.claude/worktrees/`
+and, with `--apply`, 1 when git refuses a removal. Isolated agents never run
+`tf worktree`: the exit-2 refusal does not stop them, because
+`tf -C <main>` gets past that check, so the prompts are what bar it. No agent runs `--apply`, `--force`, `git branch -D`,
 `git worktree unlock` or `git worktree prune`.
