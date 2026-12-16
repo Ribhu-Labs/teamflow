@@ -90,6 +90,18 @@ class WriteNeedsRead(unittest.TestCase):
                     self.assertRegex(tools, r"\bRead\b")
 
 
+class RestoreHeadAfterCheckout(unittest.TestCase):
+    """An agent that runs `tf pr checkout` returns HEAD to its branch, or Claude Code keeps its worktree (#371)."""
+
+    def test_every_agent_that_checks_out_a_pr_restores_head(self):
+        files = [f for f in sorted(AGENTS.glob("*.md")) if "tf pr checkout" in f.read_text()]
+        self.assertEqual(len(files), 6, [f.name for f in files])
+        for f in files:
+            with self.subTest(agent=f.name):
+                # review-lead restores by name: locally `tf pr merge` detaches its worktree.
+                self.assertRegex(f.read_text(), r"`git checkout (-|<that branch>)`")
+
+
 class QuotingCheck(unittest.TestCase):
     """scripts/gate.sh quoting_is_safe: flags unsafe tf command lines, not prose (#14)."""
 

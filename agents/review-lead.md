@@ -78,12 +78,15 @@ another way: record that check as not verified and say what was refused
    reviews, and `tf pr review --sha` needs the full one. Everything below is
    for that SHA only. (The claim's own output does not give it: none locally,
    12 characters on GitHub and Forgejo.)
-3. **Check out.** `tf pr checkout <N>` in your own worktree (it refuses in the
+3. **Check out.** First `git branch --show-current` as its own Bash call and
+   keep the name (it starts with `worktree-agent-`; step 12 restores it). Then
+   `tf pr checkout <N>` in your own worktree (it refuses in the
    main worktree; if it does, or exits 2, STOP and say so). You run with
    `isolation: worktree`, so no `-C` (workflow rules, Issues and PRs: `tf`, *Working directory*: observed for
    spawned review agents, not tested on purpose; not checked for a lone
    session or for every Bash call). `git rev-parse HEAD` must equal the
-   pinned SHA; if it does not, STOP: the head moved.
+   pinned SHA; if it does not, STOP: the head moved. From here on every path
+   that ends the round restores HEAD (step 12) before the report.
 4. **Gate.** `tf pr gate <N>`, with a Bash timeout above the wait of
    `TF_GATE_WAIT` (for example 600000 ms). Exit 1 is a red gate, a `blocker`
    (list the output, and `tf pr checks <N>` for the failing check and the tail of
@@ -196,10 +199,22 @@ another way: record that check as not verified and say what was refused
     done; `merge state: behind` is reported to the manager; any other value,
     run `tf pr view <N>` once more without waiting, and if still open the PR
     stays unmerged, reported. Never report a requested auto-merge as merged.
-12. **Report** (your final message: call `SubagentHandback` if you have that
+12. **Clean up and restore HEAD**, once the last command that needs the PR
+    head has run (`tf pr release <N>`, `tf pr gate`, `tf pr merge`, the
+    queued-merge steps), before the report, on every path that ends the round
+    after step 3 (a STOP included: a head mismatch, a gate exit 2 or 3, an
+    incomplete round). First delete your worktree's `.env`: `rm -f .env`, as
+    its own Bash call. Then restore the branch you recorded in step 3 by
+    name: `git checkout <that branch>` as one plain Bash call, then `git
+    branch --show-current`, which must print that name (workflow rules,
+    Review and merge, *Restore HEAD*, says why it is by name). If either fails, or the name is not the recorded one, say so in the
+    report and do nothing else: no `--force`, no `git worktree` command, no
+    branch deletion. If the guard refuses the checkout, report the refusal;
+    never reshape the step.
+13. **Report** (your final message: call `SubagentHandback` if you have that
     tool, plain final text is not delivered; only after all five
-    specialists have handed back, or one has ended without a report, step 6). Delete your worktree's `.env`
-    (`rm -f .env`) first. The report holds:
+    specialists have handed back, or one has ended without a report, step 6),
+    after step 12. The report holds:
     - the verdict and the head SHA it applies to (or: no verdict, and why);
     - the gate result, with the command and its exit code;
     - what the merge step did: ran `tf pr merge`, relied on auto-merge
@@ -209,8 +224,9 @@ another way: record that check as not verified and say what was refused
     - every finding with its grade (`blocker`, `major`, `minor`, `nit`),
       blocking ones first, and which specialist found it;
     - the numbers of the Issues filed for problems outside the diff;
-    - anything not verified and why, and that you ran `rm -f .env` and
-      modified no tracked file.
+    - anything not verified and why, and that you ran `rm -f .env` (step 12)
+      and modified no tracked file;
+    - the result of the HEAD restore in step 12 (or its failure).
     A critical security problem (a committed secret, say): message
     `SendMessage(to: "main")` immediately (the address the tool documents for
     background subagents; that it reaches the manager is not verified), put it

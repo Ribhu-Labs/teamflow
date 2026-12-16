@@ -35,8 +35,8 @@ mode (below).
    worktree, so no `-C`: workflow rules, Issues and PRs: `tf`, *Working
    directory* (observed, not tested on purpose)).
 2. `git rev-parse HEAD` must equal the head SHA in your brief. If it does
-   not, stop: your final message says so and carries no findings. Never
-   review a head other than the pinned one.
+   not, restore HEAD (step 7), then stop: your final message says so and
+   carries no findings. Never review a head other than the pinned one.
 3. Read the Issue (`tf issue view <issue>`), the project's CLAUDE.md and the
    workflow rules (Red/green, Review findings), form your own expectation of
    the change, then read the PR's diff (`tf pr diff <N>`). Review the whole
@@ -74,6 +74,11 @@ mode (below).
    - What you checked and how: each command with its result. A check you
      did not run or that was refused is "not verified", never "passes".
      You give no verdict; review-lead does.
+7. **Restore HEAD**, as your last command before the final message, on every
+   path that ends after step 1 (workflow rules, Review and merge, *Restore
+   HEAD*): `git checkout -` as one plain Bash call, then `git branch
+   --show-current`. If either fails or the name does not start with
+   `worktree-agent-`, say so in the final message and do nothing else.
 
 ## Post-merge modes (diff-review, full-audit)
 Optional second look at merged code, on the human's request (workflow
