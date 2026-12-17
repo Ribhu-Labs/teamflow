@@ -104,6 +104,15 @@ stop was observed.
   not needed). The variable is 3 by default from v2.1.219. The manager stops
   at startup if it reads `1` (observed under `-p`, above).
 
+**Models.** The manager runs on the session's model: the agent file says
+`model: inherit`, so a project's (or your) `model` setting picks it, and
+`claude --agent teamflow:manager --model <model>` overrides that for one run
+(observed under `-p`, Claude Code 2.1.345, #385). Without a setting it ran on
+the account default, `claude-opus-5-5` on the account tested. The leads and
+workers carry the aliases `opus` and `sonnet`; a manager on `inherit` does not
+change them. How to pin all three to full IDs, and what that costs (auto mode
+can turn off on some models), is in [setup.md](setup.md), Models.
+
 **Restart.** The manager's rules for a process start, `--resume` included
 (`agents/manager.md`, Startup), in order: it first closes any still-open
 tracking Issue it recorded. Then, with no stored goal, it takes your goal as

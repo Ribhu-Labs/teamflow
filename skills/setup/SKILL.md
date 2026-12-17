@@ -96,7 +96,31 @@ runs unenforced, with `tf` checking the gate and the verdict itself.
    Forgejo mode: the same, with `.forgejo/workflows/gate.yml` and
    `tf setup --forge forgejo --apply` (the URL is now in
    `.claude/teamflow.json`).
-4. Start the manager (`docs/running.md`, "Run").
+4. Choose the models (optional; `docs/setup.md`, Models has the observations
+   and the costs). The agent files carry aliases (leads `opus`, workers
+   `sonnet`) and the manager follows the session's model, so with nothing set
+   every agent runs on whatever the account's aliases and default point at.
+   `tf setup` does not write `.claude/settings.json`, so walk the user through
+   it by hand and ask, one question at a time:
+   - Which full model ID for the leads (the `opus` tier), and which for the
+     workers (the `sonnet` tier)? They must be IDs the account can run: an
+     alias or a typo fails every agent of that tier with a 404, and a retired
+     ID may silently run as the current model. Do not guess an ID.
+   - Which full ID for the manager? Set it as `model` in the project's
+     `.claude/settings.json` (a full ID is not remapped); `claude --agent
+     teamflow:manager --model <ID>` overrides it for one run.
+   - Then add them to the setup branch's `.claude/settings.json`, merging into
+     an existing file, never overwriting it:
+     `"model"`, and under `"env"` `ANTHROPIC_DEFAULT_OPUS_MODEL` and
+     `ANTHROPIC_DEFAULT_SONNET_MODEL`.
+   - Warn before writing: the variables apply to every session in the project,
+     including the user's own, and teamflow relies on auto mode, which some
+     models silently drop to the default permission mode (observed for
+     `claude-haiku-4-5` and `claude-opus-4-5-20251101`). After the merge,
+     start the manager and check the mode: `/status` (not tried) or, under
+     `-p`, `init.permissionMode`. If the user sets none, say that the models
+     then follow the account and are not pinned.
+5. Start the manager (`docs/running.md`, "Run").
 
 ## 4. Check that it works
 
