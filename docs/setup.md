@@ -146,17 +146,18 @@ What this costs you:
 - **Project-wide.** The variables apply to every Claude Code session opened in
   the project, your own included (read in the Claude Code docs, not observed).
   A session on an alias (`/model opus`, or `model` set to an alias) is
-  remapped too; a full ID is not. So is a session with no `model` set, the
-  manager on `inherit` and your own sessions included: with
-  `ANTHROPIC_DEFAULT_OPUS_MODEL` set it ran that target, not the account
-  default, because the default resolves through the `opus` alias (observed
-  under `-p`, Claude Code 2.1.345, #384 Q4, one account; not observed
-  interactively).
+  remapped too; a full ID is not. A main thread with no `--agent`, no
+  `--model` and no `model` set ran the `ANTHROPIC_DEFAULT_OPUS_MODEL` target,
+  not the account default (observed under `-p`, Claude Code 2.1.345, #384 Q4,
+  one account; not observed interactively). The manager on `inherit` and your
+  own sessions with no `model` set are expected to follow it the same way,
+  because the default resolves through the `opus` alias, but no run set the
+  variable for them (not verified).
 - **A project `model` is yours too.** A `model` key in the project's
   `.claude/settings.json` sets the model of every session opened in the
-  project, not only the manager's. Observed under `-p` only: a main thread with
-  no `--agent` ran the settings `model` (#384 Q4); interactive sessions were
-  not run.
+  project with no `--model`, not only the manager's. Observed under `-p`
+  only: a main thread with no `--agent` ran the settings `model` (#384 Q4);
+  interactive sessions were not run.
 - **Tied to the alias family.** "Leads" means every `opus` agent and "workers"
   every `sonnet` agent. Mapping an alias to a model of another family was not
   run.
