@@ -764,7 +764,7 @@ evidence of the server; a real CI pass, protection, `behind` and stacked-PR
 retargeting were not run (PR #363).
 
 ## Cleanup
-Three kinds of worktree, each with one owner:
+Three kinds of worktree:
 - **impl-lead's unit worktrees** (siblings, `../<type>/<n>-<slug>`): impl-lead,
   when the unit's PR merges. `git worktree remove <path>` (no `--force`), then
   `git branch -d <branch>` run in the main worktree (never `-D`).
@@ -773,7 +773,8 @@ Three kinds of worktree, each with one owner:
   commits. Review agents get there by returning HEAD to their own branch
   before they end (Review and merge, *Restore HEAD*; the evidence and its
   limit are stated there: a scratch run under `-p` in #371, not observed in
-  auto mode). No teamflow agent removes them.
+  auto mode). No agent removes a worktree of a running agent; a
+  leftover one is a Straggler (next).
 - **Stragglers** (an agent killed before its last step, or a repository that
   ran teamflow before *Restore HEAD*, whose worktrees and `worktree-agent-*`
   branches were never cleared): `tf worktree` lists them, with a `removable`
