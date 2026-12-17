@@ -231,7 +231,7 @@ def worktree_cmd(apply):
     Only local git. A worktree goes only if it sits under <main>/.claude/worktrees/agent-, is detached or on its
     own worktree-agent-<id> branch, is not locked, is clean, and its HEAD is held by a non-agent branch or a remote
     branch, and no commit its HEAD reflog still names lies on no such branch either (work a hard reset left behind
-    is kept). A branch goes only if no kept worktree has it checked out and its tip passes the same test. Never a
+    is kept). A branch goes only if no kept worktree has it checked out and its tip and its own reflog pass the same test. Never a
     forcing flag and no change to a lock. Refused (exit 2) when the caller started inside <main>/.claude/worktrees/,
     which `-C` does not hide.
     """
@@ -285,6 +285,8 @@ def worktree_cmd(apply):
             why = "checked out in a worktree that stays"
         elif unique(sha):
             why = "unique commits: its tip is on no non-agent branch or remote branch"
+        elif (reflog := git("reflog", "show", "--format=%H", f"refs/heads/{name}", cwd=main_tree).split()) and unique(*reflog):
+            why = "unique commits: its reflog holds a commit on no non-agent branch or remote branch"
         else:
             why = None
         plan.append(("", "branch", name, why, []))

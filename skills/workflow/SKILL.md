@@ -785,8 +785,8 @@ the per-unit step above does not. It never removes the main worktree, any
 worktree outside `.claude/worktrees/agent-` (impl-lead's unit worktrees and
 the human's, merged or not: listed as kept, "not under the agent prefix"), a
 locked worktree, or one with changes or commits no other branch holds, which
-includes a commit only the worktree's own HEAD reflog still names (a hard
-reset leaves one; read in `bin/tf`, `worktree_cmd`, and tested in
+includes a commit only the worktree's own HEAD reflog, or a branch's own
+reflog, still names (a hard reset leaves one; read in `bin/tf`, `worktree_cmd`, and tested in
 `tests/test_tf.py` against a scratch repository; other per-worktree refs such
 as `refs/bisect` are not checked; a dry run of it listed this repository's
 leftovers on 2026-12-15, before the reflog check, and `--apply` was not run).

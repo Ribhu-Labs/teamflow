@@ -1873,6 +1873,21 @@ class WorktreeCmd(unittest.TestCase):
         self.assertTrue(lost.exists())
         self.assertFalse(plain.exists())
 
+    def test_a_standalone_agent_branch_whose_own_reflog_holds_a_commit_no_branch_reaches_is_kept(self):
+        # #382: the worktree is gone, the branch tip is back on main, only the branch's own reflog holds the work
+        path = self.agent("a15", "-b", "worktree-agent-a15")
+        (path / "app.txt").write_text("v2\n")
+        git("commit", "-qam", "work", cwd=path)
+        git("reset", "-q", "--hard", "HEAD~1", cwd=path)
+        git("worktree", "remove", str(path), cwd=self.main)
+        git("branch", "worktree-agent-b15", cwd=self.main)
+        out = self.tf().stdout
+        self.assertIn("branch worktree-agent-a15: kept, unique commits", out)
+        self.assertIn("branch worktree-agent-b15: removable", out)
+        self.tf("--apply")
+        self.assertIn("worktree-agent-a15", self.branches())
+        self.assertNotIn("worktree-agent-b15", self.branches())
+
     def test_it_refuses_when_the_caller_is_an_isolated_agent_even_through_dash_c_to_the_main_worktree(self):
         # #379: the caller's directory is what counts, not the one -C moves to
         own = self.agent("a14", "--detach")
