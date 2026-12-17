@@ -107,10 +107,14 @@ failed-step log of a red one; locally the tail of a fresh `scripts/gate.sh` run)
 `tf pr comments N`, `tf pr list --state open|closed|merged|all` and `tf worktree`
 (the list form: leftover agent worktrees and `worktree-agent-*` branches, local git
 only). Its `--apply` form removes the ones holding no work: the human runs it, or
-the manager in its Phase 4 on the human's yes (workflow rules, Cleanup). Against
-real GitHub the three `tf pr` commands were not run: the tests use the fake `gh`
-(`gh run view --log-failed` and the `comments` and `reviews` fields of
-`gh pr view --json` were read from `gh` 2.106.0's help, not run on a PR). On
+the manager in its Phase 4 on the human's yes (workflow rules, Cleanup). The
+tests use the fake `gh`. Against real GitHub, on this GitHub-mode repository,
+`tf pr list` ran (`--state open` by the quality reviewer of PR #414, `--state
+all` again on 2026-12-17), `tf pr checks 414` printed `gate: pass` and `tf pr
+comments 414` printed the two verdict reviews of PR #414 (all three run on
+2026-12-17, #415). What stays not run: the failed-step log of a red check
+(`gh run view --log-failed` was read from `gh` 2.106.0's help, and `tf pr checks`
+met no red check). On
 Forgejo, `tf pr checks` and `tf pr list` ran against the scratch repository,
 `tf pr comments` showed the COMMENT review (PR #363). `tf worktree` never calls
 `gh`: a dry run of it listed this repository's leftovers on 2026-12-15, and
