@@ -106,13 +106,16 @@ Four read-only commands work in every mode: `tf pr checks N` (the checks, and th
 failed-step log of a red one; locally the tail of a fresh `scripts/gate.sh` run),
 `tf pr comments N`, `tf pr list --state open|closed|merged|all` and `tf worktree`
 (the list form: leftover agent worktrees and `worktree-agent-*` branches, local git
-only; its `--apply` form removes the ones holding no work, and only the human runs
-it, per the workflow rules). Against real
-GitHub they were not run: the tests use the fake `gh` (`gh run view --log-failed`
-and the `comments` and `reviews` fields of `gh pr view --json` were read from
-`gh` 2.106.0's help, not run on a PR). On Forgejo, `tf pr checks` and `tf pr list`
-ran against the scratch repository, `tf pr comments` showed the COMMENT review
-(PR #363).
+only). Its `--apply` form removes the ones holding no work: the human runs it, or
+the manager in its Phase 4 on the human's yes (workflow rules, Cleanup). Against
+real GitHub the three `tf pr` commands were not run: the tests use the fake `gh`
+(`gh run view --log-failed` and the `comments` and `reviews` fields of
+`gh pr view --json` were read from `gh` 2.106.0's help, not run on a PR). On
+Forgejo, `tf pr checks` and `tf pr list` ran against the scratch repository,
+`tf pr comments` showed the COMMENT review (PR #363). `tf worktree` never calls
+`gh`: a dry run of it listed this repository's leftovers on 2026-12-15, and
+`--apply` was not run here (the workflow rules, Cleanup, record it only under
+`-p` in a scratch repository, #392).
 
 `tf mode` then prints `github` (`forgejo` in Forgejo mode). If `gh` is
 missing, logged out, or the remote isn't GitHub, every `tf` command stops with
