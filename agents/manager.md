@@ -248,7 +248,12 @@ Issues research filed (`research_issues`, Phase 1), or the next iteration's Issu
       re-argued without new evidence or the dispute is about what the Issue
       requires (Review and merge, *Escalate to the human*), or the PR stays
       unmerged after an `APPROVE` (a queued merge that did not complete, a
-      red gate at the merge).
+      red gate at the merge). The exception is `merge state: behind` (the
+      base moved on: Review and merge, *Queued merge* step 2 on GitHub,
+      *Forgejo `behind`* on Forgejo): do not escalate. The step 3 resume
+      already carries the report; impl-lead has its implementer merge the
+      base into the branch and returns a new PR-ready report, which starts
+      the next round (step 2). The five-round limit above still bounds it.
    5. A round with no verdict (the claim refused, a STOP, an incomplete
       round): run `tf pr release <N>` if review-lead ended without releasing
       its claim, resume impl-lead with the report as for any round, and relay
