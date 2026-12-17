@@ -107,8 +107,10 @@ stop was observed.
 **Models.** The manager runs on the session's model: the agent file says
 `model: inherit`, so a project's (or your) `model` setting picks it, and
 `claude --agent teamflow:manager --model <model>` overrides that for one run
-(observed under `-p`, Claude Code 2.1.345, #385). Without a setting it ran on
-the account default, `claude-opus-5-5` on the account tested. The leads and
+(observed under `-p`, Claude Code 2.1.345, #385). With no setting and no
+remap variable it ran on the account default, `claude-opus-5-5` on the account
+tested; with `ANTHROPIC_DEFAULT_OPUS_MODEL` set it follows that variable, and a
+project `model` also sets your own sessions there (see setup.md, Models). The leads and
 workers carry the aliases `opus` and `sonnet`; a manager on `inherit` does not
 change them. How to pin all three to full IDs, and what that costs (auto mode
 can turn off on some models), is in [setup.md](setup.md), Models.
