@@ -693,9 +693,12 @@ rules below are the one statement; the agent prompts point here.
        force-push), and runs a new round. That round's `APPROVE` arms
        auto-merge again, so this procedure runs again for it, including one
        new `tf pr gate`. The five-round limit bounds the loop.
-       Whether the earlier auto-merge stays armed across the push, and what
-       a second `--auto` on an armed PR does, are unverified (spike #226 was
-       not run).
+       Observed once on a scratch repository (spike #226, 2026-12-17,
+       `docs/release.md`): `auto-merge: on` stayed on after a push merging
+       the base into the branch, and a second `--auto` exited 0. Not
+       separated: what merged the PR once the new head had its `APPROVE`,
+       since `tf pr review` arms at every `APPROVE`; one such re-arm exited 4
+       ("Base branch was modified") and the PR merged anyway.
      - Any other value: run `tf pr view <N>` once more, without waiting,
        because GitHub can merge a moment after the checks finish. Merged:
        done. Still open: the PR *stays unmerged*. review-lead reports that
