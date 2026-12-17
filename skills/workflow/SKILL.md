@@ -693,12 +693,11 @@ rules below are the one statement; the agent prompts point here.
        force-push), and runs a new round. That round's `APPROVE` arms
        auto-merge again, so this procedure runs again for it, including one
        new `tf pr gate`. The five-round limit bounds the loop.
-       Observed once on a scratch repository (spike #226, 2026-12-17,
-       `docs/release.md`): `auto-merge: on` stayed on after a push merging
-       the base into the branch, and a second `--auto` exited 0. Not
-       separated: what merged the PR once the new head had its `APPROVE`,
-       since `tf pr review` arms at every `APPROVE`; one such re-arm exited 4
-       ("Base branch was modified") and the PR merged anyway.
+       Observed once on a scratch repository: `auto-merge: on` stayed on
+       after a push merging the base into the branch, and a second `--auto`
+       exited 0. What merged the PR once the new head had its `APPROVE` was
+       not separated, since `tf pr review` arms at every `APPROVE`. The run
+       is in `docs/release.md` (spike #226).
      - Any other value: run `tf pr view <N>` once more, without waiting,
        because GitHub can merge a moment after the checks finish. Merged:
        done. Still open: the PR *stays unmerged*. review-lead reports that
@@ -706,8 +705,10 @@ rules below are the one statement; the agent prompts point here.
        escalation may be spurious, because the merge delay was not measured.
   Observed GitHub `merge state:` values (a reviewer ran `tf pr view` against real
   PRs): `blocked` on an open PR before it merged, `unknown` on a merged PR.
-  `behind` was not observed; it is expected for a branch the base has moved
-  past, from GitHub's documented `mergeStateStatus`. The `state:` line
+  `behind` was observed once, on a scratch repository (spike #226): a PR
+  retargeted to `main` after its dependency merged read `behind` (open,
+  `tf pr gate` exit 0). It is expected for a branch the base has moved past,
+  from GitHub's documented `mergeStateStatus`. The `state:` line
   decides first: a merged PR is done whatever `merge state:` reads, so
   `unknown` there is never "not behind". Only an open PR is judged by
   `merge state:`.

@@ -29,9 +29,9 @@ What follows is what a human does.
   a named unmerged PR), the manager's check of the line, or the main-worktree
   update. The Queued merge procedure (`tf pr gate`, then `tf pr view`,
   with one re-read) has not been run live either, nor
-  `tf pr gate` on an already-queued auto-merge, nor the `merge state:` value
-  `behind` (only `blocked` on an open PR and `unknown` on a merged PR were
-  observed).
+  `tf pr gate` on an already-queued auto-merge, nor the full
+  `behind` round (`behind` itself was observed once, on a scratch repository:
+  see the next bullet).
 - **Arming on APPROVE: one scratch run on GitHub (spike #226).** `tf pr review`
   arming auto-merge, exit 4, and the no-arm notes are tested against a fake
   `gh` (`tests/test_tf.py`, `test_approve_*` and related), and now also ran on
@@ -43,7 +43,9 @@ What follows is what a human does.
   target an empty repository, the second `--apply` printed `create ruleset
   'teamflow: reviewed and gated'`). Version: `gh version 2.107.0
   (2026-12-10)`, which the implementer read with `gh --version`, against the
-  brief, which had said not to call `gh`. The implementer ran every command
+  brief, which had said not to call `gh`; the human decided on #226
+  (2026-12-17) that this line stays, and the rule that agents never call `gh`
+  directly is unchanged. The implementer ran every command
   below through `tf`; PR numbers are the scratch repository's; each
   experiment PR was approved by `tf pr review --verdict APPROVE` in a role
   exception from the human (#226, 2026-12-17). A hook was merged first
@@ -83,7 +85,7 @@ What follows is what a human does.
      APPROVE (exit 0), `TF_GATE_WAIT=60 tf pr merge 3` twice: both exit 0,
      `auto-merge enabled; GitHub merges once every required check passes`, and
      `auto-merge: on` after each. A no-op as far as `tf` shows. The re-arm at
-     the head after each push (item 4, exit 0) also succeeded.
+     the head after the fix push (item 4, exit 0) also succeeded.
   7. *Stacked PR.* Not run as asked: `tf pr review` on a stacked PR arms
      nothing (`#6 targets exp/d, not main: auto-merge not enabled`, exit 0),
      and `tf pr merge 6` refused with exit 3 (`targets exp/d, not main: merge
@@ -104,7 +106,7 @@ What follows is what a human does.
      head it read (`bin/tf`, `merge_args`). PR #3 was armed at head f15720b and
      the head moved three times (items 2, 3, 4) with `auto-merge: on` shown
      throughout; the PR then merged at the head e341a78 after a fresh arm that
-     exited 0. PR #6 likewise merged at 1cad74d after an arm that exited 4.
+     exited 0. PR #6 likewise merged at 1cad74d after an APPROVE whose arm failed (exit 4, item 7).
      Whether the original pin keeps blocking, refuses or is replaced was not
      separated, since `tf` cannot approve a head without arming it again, and
      `tf` does not show the pinned commit.
