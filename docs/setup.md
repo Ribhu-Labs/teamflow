@@ -107,6 +107,70 @@ skipped and what still waits for you are defined in the workflow skill
 (`skills/workflow/SKILL.md`, Handoffs, Auto-approval). This flow has not been
 run live.
 
+**Models.** The agent files name a tier, not a model version (`agents/*.md`,
+frontmatter `model`; checked by `tests/test_agents.py`): the leads
+(research-lead, impl-lead, review-lead) are `opus`, the workers (researcher,
+implementer and the five reviewers) are `sonnet`, and the manager is
+`inherit`, so it runs on the session's model. A project that wants exact
+versions pins them in its `.claude/settings.json`. A prompt never chooses a
+spawned agent's model, and `.claude/teamflow.json` has no model key:
+
+```json
+{
+  "model": "claude-opus-5-5",
+  "env": {
+    "ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-5-5",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-5-5"
+  }
+}
+```
+
+The two variables pin the `opus` and `sonnet` aliases, so every lead and every
+worker runs on the full ID named. `model` pins the manager: a full ID there is
+never remapped, and `claude --agent teamflow:manager --model <full ID>`
+overrides it for one run. The IDs above are examples; use IDs your account can
+run. What a research pass observed (Claude Code 2.1.345, `claude -p`, a scratch
+plugin and project, Issues #384 and #385; interactive sessions were not run):
+
+- With the variables set, `opus` and `sonnet` agents ran the exact IDs named,
+  at spawn depths 1 and 2, in default and auto mode, from project settings
+  `env` and from the shell. With the same variable in both, the project
+  settings value won (tested for the sonnet variable only).
+- A manager on `inherit` ran the full ID in the project's `.claude/settings.json`
+  `model`, unchanged; with no `model` set it ran `claude-opus-5-5`, this
+  account's default (another account's default may differ). `--model` won over
+  the settings value.
+
+What this costs you:
+
+- **Project-wide.** The variables apply to every Claude Code session opened in
+  the project, your own included (read in the Claude Code docs, not observed).
+  A session on an alias (`/model opus`, or `model` set to an alias) is
+  remapped too; a full ID is not.
+- **Tied to the alias family.** "Leads" means every `opus` agent and "workers"
+  every `sonnet` agent. Mapping an alias to a model of another family was not
+  run.
+- **A wrong value fails.** A typo, or an alias such as `haiku` as the value,
+  fails every agent of that tier with a 404 ("There's an issue with the
+  selected model"); no fallback model is used (observed). A retired ID ran as
+  the current Opus without an error in one probe, so a stale ID can go
+  unnoticed.
+- **Unset means the account's current models.** Without the variables,
+  `opus` and `sonnet` resolve to whatever the account's aliases point at, not
+  to a pinned version, and the manager runs on the account default. Before
+  this change the agent files named `claude-opus-5-5` and
+  `claude-sonnet-5-5`.
+- **Auto mode can turn off.** In the probes a session silently fell back from
+  auto to default permission mode on `claude-haiku-4-5` (every run),
+  `claude-opus-4-5-20251101` (every run) and `claude-haiku-4-5-20251001` (2 of
+  3 runs). teamflow relies on auto mode, so after pinning,
+  check that the session is still in it: under `-p` the stream's
+  `init.permissionMode` reads `auto`; interactively `/status` is the
+  expected place and was not tried. Whether the agents on a pinned ID keep auto
+  mode in a real run was not checked beyond these probes.
+- Not run: `settings.local.json`, user or managed `env`, the precedence for the
+  opus variable, remapping `haiku`, and a real interactive session.
+
 **Migrating:** `loop.max_iterations` and `loop.human_checkpoint` are removed.
 A `.claude/teamflow.json` that still sets either makes `teamflow-config`, and
 so every `tf` command that reads the config, exit 2 with `unknown key '...'`

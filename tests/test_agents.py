@@ -6,6 +6,7 @@ pattern removed the whole Bash tool from eight agents (#165, #188).
     python3 -m unittest discover -s tests
 """
 
+import json
 import re
 import subprocess
 import tempfile
@@ -100,6 +101,55 @@ class RestoreHeadAfterCheckout(unittest.TestCase):
             with self.subTest(agent=f.name):
                 # review-lead restores by name: locally `tf pr merge` detaches its worktree.
                 self.assertRegex(f.read_text(), r"`git checkout (-|<that branch>)`")
+
+
+class AgentModels(unittest.TestCase):
+    """Frontmatter `model` is a tier alias, never a full ID (#384, #385).
+
+    A project pins each alias to a full ID with ANTHROPIC_DEFAULT_OPUS_MODEL /
+    ANTHROPIC_DEFAULT_SONNET_MODEL in its settings `env`; the manager inherits
+    the session's model. A full ID in a lead or worker would escape that remap.
+    """
+
+    EXPECTED = {
+        "manager": "inherit",
+        "research-lead": "opus", "impl-lead": "opus", "review-lead": "opus",
+        "researcher": "sonnet", "implementer": "sonnet",
+        "architect-reviewer": "sonnet", "security-reviewer": "sonnet",
+        "quality-reviewer": "sonnet", "docs-reviewer": "sonnet",
+        "simplicity-reviewer": "sonnet",
+    }
+
+    @staticmethod
+    def model(name):
+        return field((AGENTS / f"{name}.md").read_text(), "model").strip()
+
+    def test_every_agent_file_has_an_expected_model_and_no_expectation_is_stale(self):
+        self.assertEqual(sorted(p.stem for p in AGENTS.glob("*.md")), sorted(self.EXPECTED))
+
+    def test_each_agent_has_exactly_its_expected_model(self):
+        for name, want in self.EXPECTED.items():
+            with self.subTest(agent=name):
+                self.assertEqual(self.model(name), want)
+
+    def test_only_the_manager_inherits_and_no_lead_or_worker_has_a_full_id(self):
+        for name in self.EXPECTED:
+            m = self.model(name)
+            with self.subTest(agent=name):
+                self.assertRegex(m, r"^(opus|sonnet)$" if name != "manager" else r"^inherit$")
+                self.assertNotIn("claude-", m)
+
+    def test_tiers_follow_the_spawn_table(self):
+        # roles.json: a spawner other than the manager is a lead; what it spawns is a worker.
+        roles = json.loads((ROOT / "roles.json").read_text())
+        leads = set(roles["manager"])
+        workers = {w for lead in leads for w in roles.get(lead, [])}
+        self.assertEqual({n for n, m in self.EXPECTED.items() if m == "opus"}, leads)
+        self.assertEqual({n for n, m in self.EXPECTED.items() if m == "sonnet"}, workers)
+
+    def test_the_model_reader_sees_the_value_and_ignores_other_keys(self):
+        fixture = "---\nname: x\nmodel: opus\neffort: high\n---\nmodel: sonnet\n"
+        self.assertEqual(field(fixture, "model").strip(), "opus")
 
 
 class QuotingCheck(unittest.TestCase):
