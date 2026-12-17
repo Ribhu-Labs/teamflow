@@ -373,7 +373,7 @@ or a reachable server does the same. Never fall back to local or to raw
 `tf pr checkout` fetches the PR's branch from the configured remote, so PRs
 from forks cannot be reviewed.
 
-Four read-only commands keep these reads inside `tf` (never `gh`), in every
+Four commands keep these reads inside `tf` (never `gh`), in every
 mode:
 - `tf pr checks <N>`: each check of the PR and, for a failed one, its link and the
   last 80 lines of its failed-step log (GitHub: `gh run view --log-failed`; Forgejo: only the link, no log, because no Forgejo API for it was found);
@@ -384,7 +384,8 @@ mode:
 - `tf pr comments <N>`: the PR's conversation, comments and reviews with time,
   author and body, whether the PR is open, closed or merged. A local PR's
   conversation is its recorded reviews; the record keeps no author.
-- `tf worktree` (list only; the human alone adds `--apply`): the leftover agent
+- `tf worktree` (list only; its `--apply` form writes and is not read-only:
+  only the human, or the manager under Cleanup, runs it): the leftover agent
   worktrees and `worktree-agent-*` branches, each `removable` or `kept` with
   the reason (Cleanup). Local git only, so it works in every mode.
 - `tf pr list --state open|closed|merged|all` (default `open`): with a state
@@ -776,9 +777,19 @@ Three kinds of worktree, each with one owner:
 - **Stragglers** (an agent killed before its last step, or a repository that
   ran teamflow before *Restore HEAD*, whose worktrees and `worktree-agent-*`
   branches were never cleared): `tf worktree` lists them, with a `removable`
-  or `kept` verdict and the reason, and changes nothing. Only the human runs
-  `tf worktree --apply`, after reading the list. The manager runs the list
-  once when it reports a batch (`agents/manager.md`) and relays it.
+  or `kept` verdict and the reason, and changes nothing. `--apply` removes
+  the removable ones. The human runs it after reading the list. The manager
+  runs it too, and no other agent: only in its Phase 4, when no batch, PR
+  round or loop iteration remains to run in this session, after it has run
+  the list, relayed it and asked the human, and only on the human's yes
+  (`agents/manager.md`). The question names the risk that `--apply` removes
+  the worktree of a finished but resumable agent of another session in the
+  repository, and the manager relays the ignored files that go with a removed
+  worktree (`__pycache__/`, a `.env` a reviewer copied in), which this accepts.
+  A refusal or a non-zero exit is reported with the command, exit code and
+  output, and the human is told to run it. Not verified in a real manager
+  session: whether auto mode lets it run (observed only under `-p`, haiku,
+  in a scratch repository: #392).
 
 `tf worktree` is the one command that touches `worktree-agent-*` branches, so
 the per-unit step above does not. It never removes the main worktree, any
@@ -799,5 +810,6 @@ is refused (tested with `PWD` set by the test; not run from a real isolated
 agent, so whether Claude Code's Bash tool sets `PWD` to the agent worktree is
 not verified). A caller that sets `PWD` itself or enters the main worktree
 with `cd` first gets past it, and no agent prompt carries the bar: the rule
-still stands. No agent runs `--apply`, `--force`, `git branch -D`,
-`git worktree unlock` or `git worktree prune`.
+still stands. No agent but the manager, under the conditions above, runs
+`--apply`, and a lone lead never does. No agent runs `--force`,
+`git branch -D`, `git worktree unlock` or `git worktree prune`.

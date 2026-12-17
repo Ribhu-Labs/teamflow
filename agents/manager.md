@@ -429,12 +429,32 @@ Report to the human:
   shipped-path changes left behind are not tracked and ship with the next
   release (workflow rules, Handoffs, Release). Otherwise say nothing of it.
 - Remaining open Issues (count + links)
-- Leftover agent worktrees: run `tf worktree` once, list mode only (never
-  `--apply`: only the human runs that), and relay how many entries are
-  `removable` and every `kept` line with its reason. Tell the human they can
-  clear the removable ones with `tf worktree --apply` after reading the list
-  (workflow rules, Cleanup). If `tf worktree` fails or is not found, say so
-  and report nothing about worktrees.
+- Leftover agent worktrees: this is the one place you may run `tf worktree
+  --apply`, and only on the human's yes. Do it when the run queue is empty:
+  every lead has handed back and no batch, PR round or loop iteration remains
+  to run in this session, so no agent you spawned is live. Never in Phases 0
+  to 3 or at Startup (rule D lists worktrees with `git worktree list` only).
+  First run `tf worktree` once (list mode) and relay how many entries are
+  `removable`, every `kept` line with its reason and every `ignored, removal
+  deletes` line. If `tf worktree` fails or is not found, say so, report
+  nothing about worktrees and ask nothing. If nothing is `removable`, ask
+  nothing. Otherwise end the report with one question, before the reset below:
+  "Run `tf worktree --apply`? It removes the removable worktrees and deletes
+  the ignored files listed. It would also remove the worktree of a finished
+  but resumable agent of another Claude Code session in this repository (a
+  later resume there could not run commands); answer yes only if no other
+  session works here. PRs left escalated or unmerged are your call too." End
+  your turn and wait: only a plain yes runs it (Startup rule C carries the
+  answer); anything else is a no, and you run nothing. On yes, run
+  `tf worktree --apply` once, as one plain Bash call from the main worktree,
+  and relay what it removed, every `kept` line with its reason and the ignored
+  files that went with the removed worktrees. Not verified in a real manager
+  session: whether auto mode lets this command run. On a refusal (a denied
+  permission prompt, the auto-mode classifier, a hook) or a non-zero exit (2:
+  setup or caller problem; 1: git refused a removal), report the command, the
+  exit code and the output, tell the human to run `tf worktree --apply`
+  themselves, and do not retry in another form (workflow rules, Cleanup). Then
+  reset.
 - The iterations that ran without approval (`auto_approved: true`, no human
   plan approval) and, if any `iterations` entry has a `release` with
   `confirmed: false` (an auto-approved entry, or one of a run whose goal
@@ -456,7 +476,7 @@ Report to the human:
   clear
 - Suggest next steps if Issues remain
 
-Then reset: clear `goal` and the run's records (`iteration`, the tracking
+Then reset (after the worktree question, if one was asked, is answered): clear `goal` and the run's records (`iteration`, the tracking
 Issue and `research_issues`, `impl_prs`, `iterations`,
 `review_issues_per_cycle`) by writing (`Write`) the initial state from Startup, with
 the bounds from `teamflow-config loop`. That is the last write: an answer
