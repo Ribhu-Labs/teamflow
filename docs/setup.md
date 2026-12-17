@@ -137,8 +137,8 @@ plugin and project, Issues #384 and #385; interactive sessions were not run):
   `env` and from the shell. With the same variable in both, the project
   settings value won (tested for the sonnet variable only).
 - A manager on `inherit` ran the full ID in the project's `.claude/settings.json`
-  `model`, unchanged; with no `model` set it ran `claude-opus-5-5`, this
-  account's default (another account's default may differ). `--model` won over
+  `model`, unchanged; with no `model` set and no remap variable set it ran `claude-opus-5-5`,
+  this account's default (another account's default may differ). `--model` won over
   the settings value.
 
 What this costs you:
@@ -146,7 +146,17 @@ What this costs you:
 - **Project-wide.** The variables apply to every Claude Code session opened in
   the project, your own included (read in the Claude Code docs, not observed).
   A session on an alias (`/model opus`, or `model` set to an alias) is
-  remapped too; a full ID is not.
+  remapped too; a full ID is not. So is a session with no `model` set, the
+  manager on `inherit` and your own sessions included: with
+  `ANTHROPIC_DEFAULT_OPUS_MODEL` set it ran that target, not the account
+  default, because the default resolves through the `opus` alias (observed
+  under `-p`, Claude Code 2.1.345, #384 Q4, one account; not observed
+  interactively).
+- **A project `model` is yours too.** A `model` key in the project's
+  `.claude/settings.json` sets the model of every session opened in the
+  project, not only the manager's. Observed under `-p` only: a main thread with
+  no `--agent` ran the settings `model` (#384 Q4); interactive sessions were
+  not run.
 - **Tied to the alias family.** "Leads" means every `opus` agent and "workers"
   every `sonnet` agent. Mapping an alias to a model of another family was not
   run.
@@ -157,7 +167,7 @@ What this costs you:
   unnoticed.
 - **Unset means the account's current models.** Without the variables,
   `opus` and `sonnet` resolve to whatever the account's aliases point at, not
-  to a pinned version, and the manager runs on the account default. Before
+  to a pinned version, and a session with no `model` runs the account default. Before
   this change the agent files named `claude-opus-5-5` and
   `claude-sonnet-5-5`.
 - **Auto mode can turn off.** In the probes a session silently fell back from

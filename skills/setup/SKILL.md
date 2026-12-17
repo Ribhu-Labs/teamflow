@@ -86,18 +86,8 @@ runs unenforced, with `tf` checking the gate and the verdict itself.
    `.forgejo/workflows/gate.yml`, and set its `runs-on` to a runner label of
    your instance). Make the gate green:
    on a red base branch every review fails.
-2. Commit the files on the setup branch and merge it the way the repository
-   merges today (a GitHub PR, or a local merge). This one merge happens
-   before teamflow runs, so it does not go through `tf`.
-3. GitHub mode: the ruleset requires the CI gate, so `tf setup` creates it
-   only once `.github/workflows/gate.yml` is on the default branch; until
-   then it prints `later: ...`. After the setup branch merges, update the
-   main worktree and run `tf setup --forge github --apply` there once more.
-   Forgejo mode: the same, with `.forgejo/workflows/gate.yml` and
-   `tf setup --forge forgejo --apply` (the URL is now in
-   `.claude/teamflow.json`).
-4. Choose the models (optional; `docs/setup.md`, Models has the observations
-   and the costs). The agent files carry aliases (leads `opus`, workers
+2. Choose the models, before the setup branch is committed (optional;
+   `docs/setup.md`, Models has the observations and the costs). The agent files carry aliases (leads `opus`, workers
    `sonnet`) and the manager follows the session's model, so with nothing set
    every agent runs on whatever the account's aliases and default point at.
    `tf setup` does not write `.claude/settings.json`, so walk the user through
@@ -116,11 +106,22 @@ runs unenforced, with `tf` checking the gate and the verdict itself.
    - Warn before writing: the variables apply to every session in the project,
      including the user's own, and teamflow relies on auto mode, which some
      models silently drop to the default permission mode (observed for
-     `claude-haiku-4-5` and `claude-opus-4-5-20251101`). After the merge,
-     start the manager and check the mode: `/status` (not tried) or, under
-     `-p`, `init.permissionMode`. If the user sets none, say that the models
+     `claude-haiku-4-5` and `claude-opus-4-5-20251101`). Item 5 checks the
+     mode once the manager runs. If the user sets none, say that the models
      then follow the account and are not pinned.
-5. Start the manager (`docs/running.md`, "Run").
+3. Commit the files on the setup branch (with the model pins, if item 2 wrote
+   any) and merge it the way the repository merges today (a GitHub PR, or a
+   local merge). This one merge happens before teamflow runs, so it does not go
+   through `tf`.
+4. GitHub mode: the ruleset requires the CI gate, so `tf setup` creates it
+   only once `.github/workflows/gate.yml` is on the default branch; until
+   then it prints `later: ...`. After the setup branch merges, update the
+   main worktree and run `tf setup --forge github --apply` there once more.
+   Forgejo mode: the same, with `.forgejo/workflows/gate.yml` and
+   `tf setup --forge forgejo --apply` (the URL is now in
+   `.claude/teamflow.json`).
+5. Start the manager (`docs/running.md`, "Run"). If item 2 set models, check
+   the mode now: `/status` (not tried) or, under `-p`, `init.permissionMode`.
 
 ## 4. Check that it works
 
