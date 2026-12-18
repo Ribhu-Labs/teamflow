@@ -73,24 +73,22 @@ needed), so no rule here depends on it.
     (the default; `none` turns it off, and then every plan waits for the
     human, the loop check's severity-threshold stop and human question apply
     as written, and the update is confirmed when the batch is reported).
-    - *All-low batch.* Every condition holds: each Issue in impl-lead's plan
-      carries exactly one `severity:` label and it is `severity:low` (no
-      label, or more than one, is not low); none carries `needs-discussion`;
-      no unit recommends a specialist agent or needs a fallback for a
-      missing one; no unit's owned files include `.claude/teamflow.json`,
-      `scripts/gate.sh`, `templates/branch-ruleset.json`,
-      `templates/ci.yml`, anything under `.github/`, anything under
-      `agents/`, or anything under `skills/`. The release unit does not
-      change the classification: it carries no Issue and owns only
-      `.claude-plugin/plugin.json`.
+    - *All-low batch.* Labels alone decide (the human's decision on #136):
+      each Issue in impl-lead's plan carries exactly one `severity:` label and
+      it is `severity:low` (no label, or more than one, is not low), and none
+      carries `needs-discussion`. The files a unit owns do not matter, so an
+      all-low plan that changes `scripts/gate.sh`, `.github/`, `templates/`,
+      `agents/`, `skills/` or `.claude/teamflow.json` proceeds without the
+      human seeing the plan. Per-PR review and the CI gate still apply before
+      every merge. A specialist agent recommended by an Issue, or a fallback
+      for a missing one, does not change the classification either.
     - *Plan.* impl-lead always produces the plan table, with each unit's
       owned files, and always returns it. The manager does not take
       impl-lead's word for the classification: it reads every planned
-      Issue's labels (`tf issue list`, or `tf issue view <n>`) and checks the
-      owned files against the list above and the plan for a specialist or
-      fallback agent. If it confirms all-low, it tells
+      Issue's labels (`tf issue list`, or `tf issue view <n>`). If it
+      confirms all-low, it tells
       the human the plan was auto-approved and why, and spawns the executing
-      impl-lead without waiting. If a check fails, or an
+      impl-lead without waiting. If the check fails, or an
       Issue cannot be read, the plan waits for the human as under `none`.
     - *Loop and pause.* The review-implement loop exists only when a
       post-merge review runs (see *Two loops* under Handoffs). Its rules are
