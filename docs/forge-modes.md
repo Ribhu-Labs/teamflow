@@ -39,7 +39,9 @@ modes, set by `forge` in `.claude/teamflow.json`:
   (from `templates/forgejo-ci.yml`), and a missing one is exit 2 after the
   wait. `tf pr review` arms nothing. `tf pr merge` waits for CI like `tf pr
   gate`, checks the verdict, then merges at once, pinned to the reviewed head
-  and with the merged branch deleted so the server retargets stacked PRs; it
+  and asks the server to delete the merged branch, so that the server
+  retargets stacked PRs (read in `bin/tf`; the deletion was observed on a
+  scratch repository, a stacked PR being retargeted was not); it
   never queues an auto-merge, which stores no head and survives a push (read in
   the Forgejo source). A refused merge is exit 3, including one refused
   because the PR is behind the base. Branch protection, created by `tf
