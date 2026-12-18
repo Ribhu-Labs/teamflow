@@ -120,8 +120,9 @@ error line; never retry, force, remove or clean.
 Its PR targets the dependency's branch (the implementer uses the base branch
 from its brief), so it shows only the dependent unit's own diff. Review in
 dependency order: when the dependency merges, the stacked PR is retargeted
-to the base branch (by `tf` locally, by the forge otherwise: GitHub, or Forgejo
-when `tf pr merge` deletes the merged branch). Only then
+to the base branch: by `tf` locally, by the forge otherwise (workflow rules,
+the row "Stacked PR after its dependency merges": on GitHub seen once, with
+the cause read but not confirmed; on Forgejo not observed). Only then
 report it ready for review (see Review handoff).
 
 ## When all implementers report done
