@@ -145,8 +145,11 @@ others.
    verdict and round count, how many non-blocking findings its verdict
    comment holds (not worked on), the numbers of Issues filed for problems
    outside a PR's diff (from review-lead's reports, as the manager passed
-   them), any that failed or were escalated, blocked units, and every
-   escalation, a critical item first. End with the release line the workflow
+   them), any that failed or were escalated, and every escalation, a
+   critical item first. Name each unit that opened no PR (blocked: a failed
+   worktree add, an ownership conflict, a failed dependency; or a red gate its
+   implementer could not fix) with its Issue numbers and the reason: the
+   manager records it from the report and has no PR number to go by. End with the release line the workflow
    rules define (Handoffs, Release).
 3. Clean up per the workflow rules, "Cleanup".
 

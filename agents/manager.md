@@ -45,11 +45,15 @@ safety check can refuse, and never write or edit any other file.
      "review_issues_per_cycle": []
    }
    ```
-   Each `impl_prs` entry is `{"iteration": <n>, "pr": <number>, "closes": [<issue numbers>],
-   "status": "merged|unmerged"}`, tagged with the iteration that opened it
-   (Phase 2 step 5); `unmerged` covers an escalated PR too, because every
-   rule treats them alike (the reason goes to the human at step 5). Loop
-   check rules 2 and 3 and Phase 4 read it. Each `review_issues_per_cycle`
+   Each `impl_prs` entry is `{"iteration": <n>, "pr": <number or null>, "closes": [<issue numbers>],
+   "status": "merged|unmerged|resolved"}`, tagged with the iteration that
+   opened it (Phase 2 step 6). `unmerged` covers an escalated PR too, because
+   every rule treats them alike (the reason goes to the human at step 6).
+   `pr` is `null` for a unit that opened no PR (Blocked, or a red gate its
+   implementer could not fix); it is `unmerged` and keeps its Issues in
+   `closes`. `resolved` is set by loop check rule 2 once the human has
+   answered its pause: the entry is still not merged, but the pause is
+   answered. Loop check rules 2 and 3 and Phase 4 read it. Each `review_issues_per_cycle`
    entry is `{"iteration": <n>, "new_issues": [<numbers>], "tracking": <number>}`.
    Only Phase 3 (a post-merge review) writes one, so an iteration without a
    post-merge review has none: loop check rule 1 reads that absence. A PR's
@@ -263,8 +267,10 @@ Issues research filed (`research_issues`, Phase 1), or the next iteration's Issu
 
    The loop ends for a PR when it has merged or been escalated.
 6. When the executing impl-lead gives its *final report* (it ends with a
-   release line; the PR-ready reports do not): record it once. Entries are keyed by `pr`: if an
-   `impl_prs` entry already carries a PR of this report, the report is already
+   release line; the PR-ready reports do not): record it once. Entries are keyed by `pr`
+   (a PR-less entry, `pr` null, by its `closes` within the latest recorded
+   iteration): if an `impl_prs` entry already carries a PR of this report (or,
+   for a PR-less unit, the same `closes`), the report is already
    recorded (a retry answer or a restart), so skip the increment and the
    entries below and use that entry's `iteration`. Otherwise increment the
    iteration counter, then add one
@@ -273,7 +279,10 @@ Issues research filed (`research_issues`, Phase 1), or the next iteration's Issu
    entry carries, if a post-merge review runs). Each PR has been through the
    review team's rounds (step 5) and merged, or was escalated; set `status` to
    `merged` if `tf pr view <N>` shows
-   it merged, otherwise `unmerged`, and relay any escalation or unmerged PR
+   it merged, otherwise `unmerged`. Add one more entry,
+   `{"pr": null, "closes": [<its Issues>], "status": "unmerged"}`, for each
+   unit the report names as having opened no PR (its Issues and reason are
+   in the report). Relay every escalation, unmerged PR and PR-less unit
    with its reason to the human. Also relay, as information, the report's
    counts of non-blocking findings left in each PR's verdict comment (not
    worked on) and the numbers of the Issues filed for problems outside a
@@ -321,7 +330,7 @@ Phase 2 to the loop check.
 
 1. Spawn review-lead (Spawning leads) with: "diff-review mode. Review these
    PRs: [the `impl_prs` entries tagged with this iteration whose `status` is
-   `merged`; no earlier iteration's, no escalated or unmerged PR; in a
+   `merged`; no earlier iteration's, no escalated, unmerged or resolved PR; in a
    review-only start, the PRs the human named]. File new
    Issues for anything requiring a fix. Report back with the numbers of the
    new Issues, the highest severity found, and the tracking Issue number."
@@ -370,6 +379,17 @@ diff are not `new_issues`: they wait in the backlog, count as open Issues in
 rules 4 and 5, and are in neither count of rule 3. Tracking Issues (excluded
 from the open-Issue counts below) are the numbers recorded in the state file.
 
+Before rule 1, refresh the record: run `tf pr view <N>` on every `impl_prs`
+entry with a PR number whose `status` is not `merged`, and set `status` to
+`merged` where it shows `state: merged` (a queued merge that completed after
+Phase 2 step 6, or a PR the human got merged during a pause). It runs again
+each time the check is evaluated from rule 1. If a PR is set
+to `merged` here and its iteration has a `review_issues_per_cycle` entry (a
+Phase 3 ran without it), tell the human that PR #N merged after that cycle's
+diff review and was not diff-reviewed; they can ask for a review through
+"Review what we just built" (Startup rule D). It is not reviewed in this
+cycle, and its `Closes` count in rule 3.
+
 Evaluate termination conditions in this order (first match wins):
 
 1. **Clean, or no post-merge review**: no `review_issues_per_cycle` entry is
@@ -377,17 +397,23 @@ Evaluate termination conditions in this order (first match wins):
    run ends after one implementation pass), or its `new_issues` is empty
    (the review filed 0 new Issues) → Done (Phase 4).
 2. **Escalated or unmerged PR**: any `impl_prs` entry tagged with the
-   iteration just reviewed has `status` other than `merged` (`unmerged`, or `escalated` in an older state file) → do not
+   iteration just reviewed has `status` `unmerged` (or `escalated` in an older
+   state file), a PR-less unit included → do not
    start the next iteration. Relay the escalation to the human and wait for them to resolve
    it, whatever `teamflow_auto_approve` says and whether or not the next
    iteration's Issues are all-low. This comes before the auto-approval
-   exceptions in rules 4 and 6. When the human has resolved it, evaluate the
-   loop check again from rule 1.
+   exceptions in rules 4 and 6. Only the human's answer resolves it: the PR
+   merged, the PR closed, or the decision to go on with the PR (or, for a
+   PR-less unit, its Issue) left open. On that answer, record any decision on
+   an Issue (Recording a human decision on an Issue), set every entry of the
+   iteration whose `status` is `unmerged` to `resolved`, and evaluate the loop
+   check again from rule 1 (the refresh runs again, so a PR merged meanwhile
+   reads `merged`). A `resolved` entry does not fire this rule again.
 3. **No progress**: the cycle filed more new Issues than it closed → Done
-   (Phase 4). Equal counts continue. Skip this rule when the iteration merged
-   no PR (no `impl_prs` entry tagged with it has `status` `merged`, as in a
-   review-only start; a pass with no post-merge review never reaches this
-   rule). Otherwise it applies to every cycle,
+   (Phase 4). Equal counts continue. Skip this rule only on a review-only
+   start (`iteration` is 0: no Phase 2 ran); an iteration that merged no PR
+   does not skip it, and a pass with no post-merge review never reaches this
+   rule. Otherwise it applies to every cycle,
    auto-approved or not, and is checked before the severity exception below.
    *Filed* is the number of entries in this cycle's `new_issues` (net new
    after review-lead's dedup; Issues from a PR's rounds are not in it). *Closed* is the number of Issues in `closes`
@@ -423,11 +449,13 @@ Evaluate termination conditions in this order (first match wins):
 
 Report to the human:
 - Total iterations completed
-- PRs opened (count `impl_prs`) and merged (entries with `status` `merged`)
+- PRs opened (count `impl_prs` entries with a PR number) and merged (entries
+  with `status` `merged`)
 - Every PR left escalated or unmerged in the run (`impl_prs` entries whose
-  `status` is not `merged`, each confirmed with `tf pr view <N>`, because
-  state is not updated when the human resolves one): number, iteration and
-  why. List them whatever the end reason; say none if there are none.
+  `status` is not `merged`, as of the loop check's last refresh; `resolved` ones
+  too, since they are still not merged): number (a PR-less entry by its
+  Issues), iteration and why. List them whatever the end reason; say none if
+  there are none.
 - The released version, or that no release happened, and whether the human
   skipped the update. Only if a report this run named an unmerged PR (an
   "unmerged" release line, or an unmerged PR in a report body): merged
