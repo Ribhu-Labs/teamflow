@@ -267,12 +267,14 @@ Issues research filed (`research_issues`, Phase 1), or the next iteration's Issu
 
    The loop ends for a PR when it has merged or been escalated.
 6. When the executing impl-lead gives its *final report* (it ends with a
-   release line; the PR-ready reports do not): record it once. Entries are keyed by `pr`
-   (a PR-less entry, `pr` null, by its `closes` within the latest recorded
-   iteration): if an `impl_prs` entry already carries a PR of this report (or,
-   for a PR-less unit, the same `closes`), the report is already
+   release line; the PR-ready reports do not): record it once. Entries are keyed by `pr`:
+   if an `impl_prs` entry already carries a PR of this report, the report is already
    recorded (a retry answer or a restart), so skip the increment and the
-   entries below and use that entry's `iteration`. Otherwise increment the
+   entries below and use that entry's `iteration`. A report with no PR is
+   already recorded only if no `iterations` entry is numbered above the
+   counter (step 3 of a later iteration writes one before its report) and an
+   entry tagged with the counter has the same `closes`; a later iteration
+   that fails on the same Issues therefore adds a new entry and pauses. Otherwise increment the
    iteration counter, then add one
    `impl_prs` entry per PR in the report to .manager-state.json, tagged with
    the new counter value (the number this iteration's `review_issues_per_cycle`
