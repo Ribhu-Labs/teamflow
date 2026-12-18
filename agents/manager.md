@@ -400,9 +400,8 @@ Evaluate termination conditions in this order (first match wins):
 4. **Severity threshold**: no open Issues (tracking Issues excluded)
    above exit_severity_threshold remain → Done (Phase 4). Exception: with
    `teamflow_auto_approve` `low`, if the next iteration's Issues are
-   all-low by the label conditions alone (workflow rules, Handoffs,
-   Auto-approval, *All-low batch*; owned files are known only at planning,
-   where the plan check still runs), go on to rule 5 instead. Rule 3, the
+   all-low (workflow rules, Handoffs, Auto-approval, *All-low batch*),
+   go on to rule 5 instead. Rule 3, the
    open-Issue floor, rule 2 and the high-severity escalation still end or
    interrupt the loop.
 5. **Issue count floor**: open Issues (tracking Issues excluded) <=
