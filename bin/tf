@@ -1027,7 +1027,8 @@ class Forgejo:
         out, page = [], 1
         while True:
             items, link = self.fetch("GET", f"{path}{'&' if '?' in path else '?'}page={page}&limit=50")
-            items = items[key] if key and isinstance(items, dict) else items
+            if key and isinstance(items, dict):
+                items = [] if items[key] is None else items[key]  # Forgejo sends an empty list there as null; a missing key stays an error
             if not isinstance(items, list):
                 raise RuntimeError(f"GET {path} did not answer with a list")
             out += items

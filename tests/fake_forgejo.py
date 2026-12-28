@@ -23,15 +23,16 @@ A PR in "prs" is {title, body, head (a branch of the bare repository), base, sta
 and optionally mergeable, oid (a head SHA instead of the branch's)}; Issues and PRs share one number sequence.
 "statuses" maps a SHA to its statuses, as POST /statuses/<sha> stores them with a per-SHA "index", and the combined
 status answers the latest of each context under the key `status` (the key the Forgejo struct has; the create call takes
-`state`). "protection_contexts" is the base branch's required contexts (null: no status check rule). "gate_seq" maps a
+`state`). With no status it answers `"statuses": null`, as the server does (read in routers/api/v1/repo/status.go and
+modules/structs/status.go at v15.0.11 and v15.0.12, not observed). "protection_contexts" is the base branch's required contexts (null: no status check rule). "gate_seq" maps a
 SHA to the states the `gate / gate (pull_request)` status takes on successive reads of its combined status, then keeps
 the last ("empty": no such status, "unreadable": the read fails with a 502). "revoke_on_pending" and "change_on_pending"
 ({"pr": n, "set": {...}} fields of the PR) act when a combined status read holds a pending status, as a rejection
 or a push, retarget or close would meanwhile. "merge_reply" ({"code", "message"}) answers every merge with it;
 "block_outdated" makes a merge of a head behind its base a 405. "retarget_children" (default true) is the server
 setting RETARGET_CHILDREN_ON_MERGE, which acts only when the merge sends delete_branch_after_merge. "read_fault" maps
-"pr", "status" or "compare" to {"after": n, "mode": "error" | "garbage"}: that read succeeds n times, then fails
-with a 502 or answers text that is not JSON. "remote_files" lists the paths the contents API finds on the default branch. "protections" are the branch protection rules
+"pr", "status" or "compare" to {"after": n, "mode": "error" | "garbage" | "reply"}: that read succeeds n times, then fails
+with a 502, answers text that is not JSON, or answers the JSON under "reply". "remote_files" lists the paths the contents API finds on the default branch. "protections" are the branch protection rules
 (POST stores the body as sent); "protections_forbidden" answers every protection call with a 403, as a token without
 admin rights would get (read in the source, not run). POST /labels without a `color` is a 422, as the swagger's `required` says.
 """
@@ -91,6 +92,8 @@ def fault(state, key):
         calls = state.setdefault("read_calls", {})
         calls[key] = calls.get(key, 0) + 1
         if calls[key] > spec.get("after", 0):
+            if spec["mode"] == "reply":
+                raise Reply(200, spec["reply"])
             raise Reply(200, "<html>boom</html>") if spec["mode"] == "garbage" else Reply(502, {"message": "bad gateway"})
 
 
@@ -118,6 +121,8 @@ def combined_status(state, query, url, sha):
             change = state.pop("change_on_pending")
             state["prs"][change["pr"]].update(change["set"])
     items, link = paged(state, query, list(latest.values()), url)
+    if not items:  # the server's empty CombinedStatus: its nil slice is null, not []
+        return {"sha": "", "statuses": None, "total_count": 0}, link
     return {"sha": sha, "statuses": items, "total_count": len(latest)}, link
 
 

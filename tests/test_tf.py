@@ -1473,6 +1473,24 @@ class ForgejoFlow(unittest.TestCase):
         self.assertEqual([b["state"] for b in posted], ["pending", "error", "pending"])  # a create takes `state`, a read has `status`
         self.assertEqual({b["context"] for b in posted}, {"teamflow/code-review"})
 
+    def test_a_head_with_no_status_yet_reads_as_no_status(self):
+        # #437: the server answers "statuses": null for it, which was exit 3 right after a push
+        self.open_pr()
+        self.assertIn("teamflow/code-review: none", self.ok("pr", "view", "2"))
+        self.assertEqual(self.ok("pr", "edit", "2", "--title", "feat: v2b").strip(), "#2: edited title")
+        self.assertIn("gate: missing", self.ok("pr", "checks", "2"))
+        result = self.tf("pr", "gate", "2", cwd=self.rev, env={"TF_GATE_WAIT": "0.1", "TF_GATE_POLL": "0.01"})
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)  # no gate status ever came: not "unreadable" (3)
+        self.assertIn("claimed at", self.ok("pr", "claim", "2"))
+
+    def test_a_status_answer_without_a_list_or_null_is_still_unreadable(self):
+        self.open_pr()
+        for reply in ({"sha": ""}, {"statuses": {}}, {"statuses": ""}, {"statuses": False}, None):
+            with self.subTest(reply=reply):
+                self.set_state(read_fault={"status": {"mode": "reply", "reply": reply}}, read_calls={})
+                self.assertIn("could not read the statuses", self.code(3, "pr", "claim", "2"))
+        self.assertEqual(self.fake_state()["statuses"], {})  # no claim was recorded
+
     def test_gate_judges_the_gate_status_and_every_required_context(self):
         head = self.open_pr()
         result = self.tf("pr", "gate", "2", cwd=self.rev)
