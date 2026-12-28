@@ -141,6 +141,10 @@ from goal to merged PR is not verified.**
   (seen in a clone on 2026-11-02).
 - Permission prompts can't be answered, so pass `--permission-mode` or
   `--allowedTools`.
+- The project's own allow rules (`Bash(tf *)` in `.claude/settings.json`) are
+  skipped until you have trusted the repository in an interactive session
+  (read in the Claude Code docs, not run; [setup.md](setup.md), "Trust the
+  folder first").
 - **Workers cannot work under `-p` as observed.** Claude Code refused a Bash
   command that `cd`s into a directory and then runs git, even with
   `Bash(cd *)` and `Bash(git *)` in `--allowedTools`; it treats that as a

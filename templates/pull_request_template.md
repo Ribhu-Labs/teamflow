@@ -36,6 +36,12 @@ Output of `./scripts/gate.sh` at <head SHA>:
 <Every claim above you did not check yourself, every skipped check, and
 anything refused by a permission prompt. "None" only if that is true.>
 
+## Risk and how to revert
+
+<What this change could break and for whom, and how to undo it: a plain
+revert, or the migration back where a revert is not enough. "None" only if
+that is true.>
+
 ## Decisions
 
 <Ambiguities in the Issue or docs and how they were resolved, with the doc
