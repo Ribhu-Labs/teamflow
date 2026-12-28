@@ -539,11 +539,13 @@ class Local:
             raise Refused(f"the {base} checkout at {holder} has uncommitted changes; ask the human")
 
         old = git("rev-parse", f"refs/heads/{base}")
-        git("checkout", "--quiet", "--detach", old)
+        if git("rev-parse", "--show-toplevel") != holder:  # the base checkout merges in place: detaching it would strand the base
+            git("checkout", "--quiet", "--detach", old)
         subject = f"Merge {r['branch']}: {r['title']}"
         trailer = "\n".join([*(f"Closes #{i}" for i in closes(r["body"])),
                              f"Reviewed-by: teamflow:review-lead (round {len(r['reviews'])})"])
-        merged = subprocess.run(["git", "merge", "--no-ff", "--quiet", "-m", subject, "-m", trailer, tip],
+        # On the base branch git would add its branch.<base>.mergeoptions (--no-commit leaves the merge unfinished).
+        merged = subprocess.run(["git", "-c", f"branch.{base}.mergeoptions=", "merge", "--no-ff", "--quiet", "-m", subject, "-m", trailer, tip],
                                 text=True, capture_output=True)
         if merged.returncode:
             conflicted = git("diff", "--name-only", "--diff-filter=U", check=False)

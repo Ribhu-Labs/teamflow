@@ -415,6 +415,50 @@ class LocalFlow(unittest.TestCase):
         self.assertNotIn("conflicts", result.stderr)
         self.assertIn("merging #1 failed", result.stderr)
 
+    def approved_pr_and_main_moved(self, filename):
+        """PR #2 (Closes #1) approved, then `filename` committed on main: (main's tip, the PR's head)."""
+        head = self.open_local_pr()
+        self.ok("pr", "review", "2", "--verdict", "APPROVE", "--sha", head, "--body", "ok", cwd=self.rev)
+        (self.main / filename).write_text("main moved\n")
+        git("add", filename, cwd=self.main)
+        git("commit", "-qm", "chore: move main", cwd=self.main)
+        return git("rev-parse", "main", cwd=self.main), head
+
+    def assertMainUntouched(self, old):
+        self.assertEqual(git("branch", "--show-current", cwd=self.main), "main")
+        self.assertEqual(git("rev-parse", "HEAD", "refs/heads/main", cwd=self.main).split(), [old, old])
+        self.assertEqual(git("status", "--porcelain", cwd=self.main), "")
+        self.assertIn("state: open", self.ok("pr", "view", "2"))
+        self.assertIn("state: open", self.ok("issue", "view", "1"))
+        self.ok("pr", "list")
+
+    def test_merge_from_the_main_worktree_advances_the_base_and_stays_on_it(self):
+        old, head = self.approved_pr_and_main_moved("other.txt")
+        # git applies this only when the base branch is checked out; it must not leave the merge uncommitted
+        git("config", "branch.main.mergeoptions", "--no-commit", cwd=self.main)
+        self.ok("pr", "merge", "2")
+        self.assertEqual(git("branch", "--show-current", cwd=self.main), "main")
+        self.assertEqual(git("rev-parse", "refs/heads/main^1", "refs/heads/main^2", cwd=self.main).split(), [old, head])
+        self.assertEqual(git("status", "--porcelain", "--untracked-files=no", cwd=self.main), "")
+        self.assertEqual((self.main / "app.txt").read_text(), "v2\n")
+        self.assertIn("state: merged", self.ok("pr", "view", "2"))
+        self.assertIn("state: closed", self.ok("issue", "view", "1"))
+        self.ok("pr", "list")
+
+    def test_a_conflict_from_the_main_worktree_leaves_it_on_the_base(self):
+        old, _ = self.approved_pr_and_main_moved("app.txt")
+        self.assertIn("conflicts with main in app.txt", self.refused("pr", "merge", "2"))
+        self.assertMainUntouched(old)
+
+    def test_a_failed_merge_from_the_main_worktree_leaves_it_on_the_base(self):
+        old, _ = self.approved_pr_and_main_moved("other.txt")
+        hook = self.main / ".git" / "hooks" / "commit-msg"  # fails after the merge has changed the tree
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text("#!/bin/sh\nexit 1\n")
+        hook.chmod(0o755)
+        self.assertIn("merging #2 failed", self.refused("pr", "merge", "2", code=1))
+        self.assertMainUntouched(old)
+
     def test_config_comes_from_the_main_worktree_not_the_pr_under_review(self):
         # a PR that rewrites the config must not change the rules its own review runs under
         # The PR targets `dev` and its head moves `base` to `dev`: judged by its own
