@@ -1,12 +1,12 @@
 {
-  "manager": ["research-lead", "impl-lead", "review-lead"],
+  "manager": ["research-lead", "impl-lead", "audit-lead"],
   "research-lead": ["researcher"],
   "impl-lead": ["implementer"],
-  "review-lead": [
-    "architect-reviewer",
-    "security-reviewer",
-    "quality-reviewer",
-    "docs-reviewer",
-    "simplicity-reviewer"
+  "audit-lead": [
+    "architect-auditor",
+    "security-auditor",
+    "quality-auditor",
+    "docs-auditor",
+    "simplicity-auditor"
   ]
 }

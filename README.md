@@ -4,7 +4,7 @@ A Claude Code plugin that runs a three-team agent pipeline in any repository:
 research turns goals into Issues, implementation works them in isolated
 worktrees, and review takes part in every PR before it merges, under a
 manager that routes each handoff. Every PR is reviewed by the review team: a
-fresh review-lead runs five fresh specialist reviewers, records the one
+fresh audit-lead runs five fresh specialist auditors, records the one
 verdict, and is the only actor that arms or runs a merge. A post-merge
 review that files follow-up Issues is optional and runs only when you ask
 for it.
@@ -33,10 +33,10 @@ flowchart TD
     Exec["fresh impl-lead executes the plan: implementers, one worktree each, open PRs"] --> Round
 
     subgraph prloop ["PR loop, one per PR"]
-        Round["fresh review-lead per round: claim, gate, five specialist reviewers, one verdict"] --> Verdict{"verdict"}
+        Round["fresh audit-lead per round: claim, gate, five specialist auditors, one verdict"] --> Verdict{"verdict"}
         Verdict -->|"REQUEST_CHANGES"| Rework["impl-lead's implementer reworks"]
         Rework --> Round
-        Verdict -->|"APPROVE"| Merge["review-lead arms or runs the merge"]
+        Verdict -->|"APPROVE"| Merge["audit-lead arms or runs the merge"]
     end
 
     Verdict -.->|"fifth round without a merge, or a dispute"| Human["escalate to the human"]
@@ -46,7 +46,7 @@ flowchart TD
     Release --> Next{"post-merge review asked for?"}
     Next -.->|"yes (optional)"| Post
     Next -->|"no"| Done["Done: manager reports to the human"]
-    Post["review-lead, diff-review mode: files new Issues"] --> Loop{"manager's loop check"}
+    Post["audit-lead, diff-review mode: files new Issues"] --> Loop{"manager's loop check"}
     Loop -->|"continue: next iteration plans exactly the new Issues"| Plan
     Loop -->|"no new Issues, or the loop stops"| Done
 ```

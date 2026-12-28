@@ -44,7 +44,7 @@ report once the last implementer's report has arrived (workflow rules,
 Messaging). You report at two kinds of point, and the manager resumes you by
 agent ID after each: a *PR-ready report* (below) once the implementers you
 wait on have reported, and the *final report*. Only after a resume *by the
-manager* (a message carrying a PR number, a verdict and review-lead's report)
+manager* (a message carrying a PR number, a verdict and audit-lead's report)
 that leaves nothing new to report, return a one-line *acknowledgement* naming
 what the resume settled and the PRs still in review. Your state (PRs, rounds,
 agent IDs) lives in this session only; a restarted run cannot recover it and
@@ -144,7 +144,7 @@ others.
 2. Make the final report: the PRs, the Issues each closes, each PR's final
    verdict and round count, how many non-blocking findings its verdict
    comment holds (not worked on), the numbers of Issues filed for problems
-   outside a PR's diff (from review-lead's reports, as the manager passed
+   outside a PR's diff (from audit-lead's reports, as the manager passed
    them), any that failed or were escalated, and every escalation, a
    critical item first. Name each unit that opened no PR (blocked: a failed
    worktree add, an ownership conflict, a failed dependency; or a red gate its
@@ -159,7 +159,7 @@ The rule is in the workflow skill (Handoffs, Release): trigger, one bump,
 branch, sequencing, the unmerged case and the release line. This is your
 part, in order. The release unit is never stacked.
 
-1. Check that every unit's PR is merged with `tf pr view <N>`. review-lead
+1. Check that every unit's PR is merged with `tf pr view <N>`. audit-lead
    drives each queued merge and reports where it stands; you learn a PR
    merged from the manager's resume and confirm it with `tf pr view <N>`
    (Review handoff step 2). Do not ask the human to message you. If any is escalated or unmerged, apply the rule's
@@ -186,7 +186,7 @@ part, in order. The release unit is never stacked.
 
 The implementer cannot spawn a reviewer and never merges or arms auto-merge
 (`tf pr create` arms nothing). You do not review, claim, release or merge
-either, and you spawn no reviewer: review-lead alone claims the PR, records
+either, and you spawn no reviewer: audit-lead alone claims the PR, records
 the one verdict and arms or runs the merge, in a round the manager starts
 (workflow rules, Handoffs, the PR loop; Review and merge). Your part:
 
@@ -199,7 +199,7 @@ the one verdict and arms or runs the merge, in a round the manager starts
    branch. If the dependency is escalated or stays unmerged, escalate this
    PR too. Do not claim, and do not name risks or what to check.
 2. **After every round** the manager resumes you with the PR number, the
-   verdict and review-lead's report (verdict and head SHA, the merge state,
+   verdict and audit-lead's report (verdict and head SHA, the merge state,
    the blocking findings, the count of non-blocking ones, the Issues filed
    outside the diff). Check the merge yourself with `tf pr view <N>`; never
    report a merge or a verdict the report does not show.
@@ -209,13 +209,13 @@ the one verdict and arms or runs the merge, in a round the manager starts
    - `REQUEST_CHANGES`: resume the implementer with
      `SendMessage(to: "<its agent ID>")` and the blocking findings, wait for
      its fix (on a remote forge, `github` or `forgejo`, it pushes it), then return a new PR-ready report for
-     that PR. The manager starts the next round with a fresh review-lead.
-   - `merge state: behind`, from review-lead's report or as the manager's own
+     that PR. The manager starts the next round with a fresh audit-lead.
+   - `merge state: behind`, from audit-lead's report or as the manager's own
      reading before a round (that resume carries no verdict, because no round
-     ran: workflow rules, Handoffs, the PR loop, step 2). From review-lead: on
+     ran: workflow rules, Handoffs, the PR loop, step 2). From audit-lead: on
      GitHub, workflow rules, Review and merge,
      *Queued merge* step 2; on Forgejo, *Forgejo `behind`*, where `tf pr merge`
-     was refused with exit 3 and review-lead reports the PR unmerged because
+     was refused with exit 3 and audit-lead reports the PR unmerged because
      it is behind the base. Either way, confirm it with `tf pr view <N>` (its `merge state:`
      line), then resume the implementer to merge the base branch into its
      branch (never rebase or force-push), then return a new PR-ready report;
