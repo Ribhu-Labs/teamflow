@@ -672,7 +672,8 @@ rules below are the one statement; the agent prompts point here.
   merge a head nobody fully reviewed (read in `bin/tf`, `approved` and
   `arm`). `APPROVE` needs zero `blocker` and `major` from any specialist and
   a green gate; otherwise `REQUEST_CHANGES`. The comment carries the gate
-  result, each finding with its grade, and what was checked and how.
+  result, each finding with its grade and the specialist that raised it (every
+  one for a merged duplicate), and what was checked and how.
   Every round is a full re-review, never a spot-check of the fixes.
 - **Merge** (only on `APPROVE`, only review-lead). On `REQUEST_CHANGES`
   nothing is armed or merged. After `APPROVE`, the output and exit code of
