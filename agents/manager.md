@@ -133,9 +133,11 @@ session transcripts; open upstream issue anthropics/claude-code#103605).
 It is not a lead's report and not a new task: start no round for it. Pass it
 to its lead verbatim, by agent ID, with your next resume of that lead, or at
 once if the lead's report named that worker as missing or the round as
-incomplete. A specialist's late report does not change a closed round (one
-verdict per head, recorded by audit-lead): relay it with that round's
-outcome. Do not poll for it.
+incomplete. Exception: once you retry a round (Phase 2 step 5, item 5), never
+pass a late report to that round's audit-lead, because a resumed one could
+record a second verdict beside the retry's. A specialist's late report does
+not change a closed round (one verdict per head, recorded by audit-lead):
+relay it with that round's outcome. Do not poll for it.
 
 ---
 
@@ -246,7 +248,9 @@ Issues research filed (`research_issues`, Phase 1), or the next iteration's Issu
       the merge state, the findings with their grades, the Issues filed
       outside the PR's diff), resume impl-lead (by agent ID) with the PR
       number, the verdict and audit-lead's report verbatim, after every
-      round whatever the outcome, in the order the reports arrive. impl-lead
+      round whatever the outcome, in the order the reports arrive (a round
+      without a verdict goes through item 5 first, which can hold this resume
+      until a retry has ended). impl-lead
       learns of a merge from this resume, confirms it with `tf pr view`, and
       has its implementer rework a `REQUEST_CHANGES`, or, when audit-lead's
       report gives `merge state: behind`, merge the base into the branch
@@ -267,10 +271,36 @@ Issues research filed (`research_issues`, Phase 1), or the next iteration's Issu
       on Forgejo). Do not escalate; step 3 handles it, and the five-round
       limit above still bounds it.
    5. A round with no verdict (the claim refused, a STOP, an incomplete
-      round): run `tf pr release <N>` if audit-lead ended without releasing
-      its claim, resume impl-lead with the report as for any round, and relay
-      the reason to the human. The PR is escalated unless the human asks for
-      another round; do not retry on your own.
+      round, or an audit-lead that ended without a report reaching you; while
+      no notice says it has ended, treat it as running and keep waiting). The
+      causes you retry and the limits are in the workflow rules, Review and
+      merge, *No verdict*. In this order, before you resume impl-lead:
+      - **Look for a verdict.** Run `tf pr view <N>`. If it shows
+        `state: merged`, or a verdict for the current head (on a remote forge
+        `teamflow/code-review: success` or `failure`, where `pending` is a
+        claim and `error` a released one; locally a `--- review` line with the
+        SHA of the `head:` line), start no retry: do the next bullet, then go
+        on from that verdict with items 3 and 4, with the output of
+        `tf pr view <N>` and `tf pr comments <N>` in place of a missing report.
+      - **Free a dead claim.** If `tf pr view <N>` shows a claim (`claimed: yes`, or
+        `teamflow/code-review: pending`), run `tf pr release <N>` only when you
+        know from this conversation that the round of this PR that made it has
+        ended. You cannot attribute it otherwise: release nothing, do not
+        retry, and ask the human.
+      - **Retry once.** If the cause is one the rules retry, `tf pr view <N>`
+        shows the PR open and its head is still the one the report pinned (if
+        there is one), you have not retried this PR before, and it has had
+        fewer than five rounds, start one more round yourself, without asking:
+        items 1 and 2 again, with item 2's brief unchanged. Count it as a round,
+        and tell the human in one line what ended the first one. If item 1 finds
+        `merge state: behind`, do what it says; the round after that is the
+        retry. Resume impl-lead only when the retry has ended, with both
+        outcomes in one message (the first round's report or its absence, then
+        the retry's), so it records no escalation while the retry is pending.
+      - **Otherwise** (not retried, or the retry ended without a verdict too):
+        resume impl-lead with the report, or both, as for any round, and relay
+        the reason to the human. The PR is escalated unless the human asks for
+        another round.
 
    The loop ends for a PR when it has merged or been escalated.
 6. When the executing impl-lead gives its *final report* (it ends with a
@@ -366,8 +396,10 @@ implementer to resume.
 2. Relay the verdict from its report to the human, with the merge state. On
    `REQUEST_CHANGES` the author reworks; end your turn, and when they push, the human's word
    answers (Startup rule C) and you repeat from step 1. Stop and ask the
-   human at five rounds. If audit-lead ended without a verdict and without
-   releasing its claim, run `tf pr release <N>`.
+   human at five rounds. A round with no verdict goes through Phase 2 step 5,
+   item 5, the one automatic retry included. Two differences: the retry is
+   step 1 here, not that step's items 1 and 2, and there is no impl-lead to
+   resume, so you relay the outcome to the human only.
 3. On a relayed `APPROVE`, or the human's answer at five rounds, reset
    (Phase 4). That is the last write.
 

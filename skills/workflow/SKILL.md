@@ -129,7 +129,9 @@ needed), so no rule here depends on it.
      (by agent ID; leads are resumable only in the same process, so a
      restarted run stops and asks) with the PR number, the verdict and
      audit-lead's report, so impl-lead knows each merge and can start units
-     that depend on it, the release unit, and its final report. On
+     that depend on it, the release unit, and its final report. One exception:
+     while the manager retries a round without a verdict (Review and merge,
+     *No verdict*), it holds that resume and then sends both outcomes in one. On
      `REQUEST_CHANGES` impl-lead has its implementer fix every `blocker` and
      `major` (Review and merge, *Rework*) and returns a new PR-ready report;
      the manager spawns a fresh audit-lead for the next round. On `APPROVE`
@@ -416,7 +418,14 @@ status that failed or was not JSON on a remote forge, or after the wait of `tf p
 or `tf pr merge`, CI still running or unreadable), 4 the verdict of `tf pr review
 --verdict APPROVE` is recorded but auto-merge was not armed (its status
 stays set; Review and merge, *Merge*, says what to do). Exit 3 is a STOP, not a
-retry signal. `tf pr gate` exits 1 for a red gate in every mode (locally, a
+retry signal, with one exception, the *second wait*: when `tf pr gate <N>`
+exits 3 and its message says `CI did not finish within` the wait, audit-lead
+runs `tf pr gate <N>` once more, as its own Bash call with the long timeout,
+and goes by the second result. A second exit 3, whatever its message, is a
+STOP. It holds at each of the two steps of a round that run `tf pr gate`
+(Review and merge, *Gate* and *Queued merge* step 1), and for no other exit 3:
+not for CI that could not be read, a failed read of the PR, a local refusal, or
+any exit 3 of `tf pr merge`. `tf pr gate` exits 1 for a red gate in every mode (locally, a
 nonzero result of `scripts/gate.sh` other than the next case). Locally a gate
 that could not run is exit 2 with a `the gate could not run` line: a missing or
 non-executable `scripts/gate.sh`, an exit of 126 or 127, a signal, or an
@@ -630,14 +639,17 @@ rules below are the one statement; the agent prompts point here.
   claim (the claim's own output does not give it: locally none, on GitHub and Forgejo 12
   characters, read in `bin/tf`; `tf pr review --sha` needs the full one).
   `tf pr release <N>` once the verdict
-  lands; if audit-lead dies without one, the manager releases the claim.
+  lands; if audit-lead dies without one, the manager releases the claim, under
+  the condition in *No verdict* below.
 - **Gate.** audit-lead runs `tf pr checkout <N>` in its own worktree (locally
   `tf pr gate` refuses a worktree not at the head), then `tf pr gate <N>`,
   after the claim and before the specialists, with the long Bash timeout (exit codes: Issues and PRs,
   `tf`). Exit 1 (red) is a `blocker`; the round continues, to give the
-  implementer the whole picture. Exit 2 or 3 (locally, exit 2 includes a gate
-  that could not run) is a STOP: the gate is not verified and no verdict is
-  recorded.
+  implementer the whole picture. An exit 3 that says
+  `CI did not finish within` the wait gets one second `tf pr gate <N>` (the
+  *second wait*, same paragraph). Exit 2, any other exit 3 and a second exit 3
+  (locally, exit 2 includes a gate that could not run) are a STOP: the gate is
+  not verified and no verdict is recorded.
 - **Specialists.** Five fresh specialists every round, in parallel, each
   prompted with only the PR number, branch, Issue and the head SHA
   audit-lead pinned from `tf pr view <N>` (#258 D7, D11; the SHA is a pin,
@@ -682,6 +694,38 @@ rules below are the one statement; the agent prompts point here.
   result, each finding with its grade and the specialist that raised it (every
   one for a merged duplicate), and what was checked and how.
   Every round is a full re-review, never a spot-check of the fixes.
+- **No verdict (the one statement; the manager's steps are in
+  `agents/manager.md`, Phase 2 step 5).** For some causes the manager starts one
+  more round for the PR by itself, without asking the human. This is always on;
+  there is no config key.
+  - *Retried*, these causes only: (i) audit-lead ended, died or ran out of
+    turns without a report, or its report did not arrive; (ii) an incomplete
+    round: a specialist died, named another SHA or left a check out; (iii) the
+    claim was refused because of a claim left by a round of this session that
+    has ended.
+  - *Not retried*, also when one of the causes above is present too: a setup
+    problem (no `Agent` tool, a checkout or gate exit 2), a command that a
+    permission prompt, a hook or `tf` refused (other than the claim of (iii)) or
+    a check not verified after a refusal (a retry is never a way around one:
+    Honesty), a gate exit 3 that remains after the second wait, a PR that is
+    not open, a head that moved, a re-argued finding, a dispute about what the
+    Issue requires, and any cause not listed under *Retried*.
+  - *Limits.* One automatic retry per PR. The retry is a round and counts
+    toward the five, so none follows a fifth round, and it is not itself
+    retried. A round that is not retried, or a retry that ends without a
+    verdict too, is escalated to the human.
+  - *A recorded verdict wins.* Before a retry the manager reads `tf pr view
+    <N>`. If the PR is merged, or a verdict is recorded for the current head
+    (a lost report is not a lost verdict), there is no retry: its claim would
+    overwrite that verdict on a remote forge. The manager goes on from the
+    verdict.
+  - *Claims.* `tf pr claim` refuses alike for a live and a dead claim, and
+    `tf pr release` frees either (read in `bin/tf`). So the manager releases a
+    claim only when it knows from its own conversation that the round that made
+    it has ended; any other claim is the human's question.
+  - The rule holds for merge-review too, where there is no impl-lead to resume.
+    It works around a lost report (#304) and does not fix it. Not verified: any
+    of it in a running session.
 - **Merge** (only on `APPROVE`, only audit-lead). On `REQUEST_CHANGES`
   nothing is armed or merged. After `APPROVE`, the output and exit code of
   `tf pr review` say what is left: locally, run `tf pr merge <N>`; on GitHub
@@ -706,10 +750,12 @@ rules below are the one statement; the agent prompts point here.
   auto-merge has no event source, so audit-lead, the actor that armed it,
   drives it right after each `APPROVE` that leaves one, for every PR,
   stacked dependencies included. No human is involved and nobody polls.
-  1. Run `tf pr gate <N>` once, with the long Bash timeout. When it returns
-     is described in the exit-code paragraph of "Issues and PRs: `tf`".
-     Exit 0: go to 2. Exit 1 (red), 2 (no `gate` check) or 3 (CI pending or
-     unreadable after the wait): the PR *stays unmerged*. audit-lead
+  1. Run `tf pr gate <N>`, with the long Bash timeout. When it returns
+     is described in the exit-code paragraph of "Issues and PRs: `tf`", and so
+     is the *second wait*: an exit 3 that says `CI did not finish within` the
+     wait gets one second `tf pr gate <N>`, judged like the first.
+     Exit 0: go to 2. Exit 1 (red), 2 (no `gate` check), any other exit 3 (CI
+     unreadable, say) or a second exit 3: the PR *stays unmerged*. audit-lead
      reports that to the manager with the output, and `tf pr view` and step
      2 do not run.
   2. Run `tf pr view <N>`. `state: merged`: done, ignoring `merge state:`.
@@ -719,8 +765,8 @@ rules below are the one statement; the agent prompts point here.
        audit-lead reports it; the manager resumes impl-lead, whose
        implementer merges the base into its branch (never rebase or
        force-push), and runs a new round. That round's `APPROVE` arms
-       auto-merge again, so this procedure runs again for it, including one
-       new `tf pr gate`. The five-round limit bounds the loop.
+       auto-merge again, so this procedure runs again for it, step 1
+       included. The five-round limit bounds the loop.
        Observed once on a scratch repository: `auto-merge: on` stayed on
        after a push merging the base into the branch, and a second `--auto`
        exited 0. What merged the PR once the new head had its `APPROVE` was
@@ -755,8 +801,9 @@ rules below are the one statement; the agent prompts point here.
   the fix; a fresh round then re-reviews everything with a fresh audit-lead and
   five fresh specialists. A suggested fix is an argument, not a tested patch.
 - **Escalate to the human** when a finding is re-argued without new
-  evidence, when the dispute is about what the Issue requires, or at five
-  rounds. The manager relays it. Leave the PR open.
+  evidence, when the dispute is about what the Issue requires, when a round
+  without a verdict is not retried or its retry has none either (*No verdict*),
+  or at five rounds. The manager relays it. Leave the PR open.
 - **A PR the implementation team did not open** (merge-review) uses the same
   per-PR review. There is no implementer to resume, so the manager relays a
   `REQUEST_CHANGES` to the human and the author reworks.

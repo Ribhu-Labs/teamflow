@@ -2049,6 +2049,13 @@ class Usage(unittest.TestCase):
         line = next(l for l in out.splitlines() if l.strip().startswith("tf [-C PATH]"))
         self.assertIn("relative", line)
 
+    def test_the_exit_3_sentence_states_the_one_second_gate_wait(self):
+        out = " ".join(sh(TF, "--help", cwd=tempfile.gettempdir()).stdout.split())
+        rule = out[out.index("Exit 3 is a STOP"):]
+        for text in ("one exception", "`CI did not finish within`", "`tf pr gate` once more", "second exit 3 is a STOP"):
+            with self.subTest(text=text):
+                self.assertIn(text, rule)
+
 
 if __name__ == "__main__":
     unittest.main()
