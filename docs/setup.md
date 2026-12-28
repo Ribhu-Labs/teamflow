@@ -45,6 +45,11 @@ the branch the way you merge today. teamflow's own review flow starts once
 this is on the base branch. The `teamflow:setup` skill walks through it and
 lists the checks that the team works.
 
+A repository set up before the PR template had its `## Risk and how to revert`
+section does not get it from a plugin update, since `tf setup` leaves an
+existing file alone: copy the section from teamflow's
+`templates/pull_request_template.md` into `.github/pull_request_template.md`.
+
 **Auto mode.** A manager session reported on 2026-10-27 (Claude Code
 version not recorded; not re-run here) that auto mode refused `tf issue
 close` ("[External System Writes]") until `"Bash(tf *)"` was in
