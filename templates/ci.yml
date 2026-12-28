@@ -1,6 +1,5 @@
-# teamflow gate in CI: copy to .github/workflows/gate.yml when adopting
-# forge: github. The job name `gate` is the required check the branch
-# ruleset names, so keep it (or update templates/branch-ruleset.json).
+# teamflow gate in CI (forge: github). `tf` reads the check named `gate`, and
+# the branch ruleset `tf setup` creates requires it, so keep the job name.
 #
 # One job keeps the required check honest. If you split the gate into several
 # jobs, add an aggregate `gate` job with `if: always()` and `needs:` on all of
@@ -31,6 +30,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Install the project's toolchain here, pinned like the action above.
+      # Toolchain steps go here, before the gate, pinned like the action above.
       - name: Run the gate
         run: ./scripts/gate.sh

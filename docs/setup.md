@@ -7,6 +7,19 @@
 /plugin install teamflow@teamflow
 ```
 
+On Claude Code 2.1.339 or later that installs at user scope, without asking:
+teamflow is on in every project on this machine. For one repository, run
+`claude plugin install teamflow@teamflow --scope project` in it (recorded in
+the committed `.claude/settings.json`) or use `--scope local` (recorded in
+`.claude/settings.local.json`, for you only). A committed project-scope entry
+does not download the plugin: each collaborator runs the `--scope project`
+command once per clone, after adding the marketplace. (Read in the Claude Code
+docs, [discover-plugins](https://code.claude.com/docs/en/discover-plugins),
+"Choose an install scope"; not run.) If teamflow is installed only for other
+projects, the manager does not start: `--agent 'teamflow:manager' not found`,
+followed by the agents that are available (observed under `-p`, Claude Code
+2.1.352). `claude plugin list` shows each install's scope and status.
+
 teamflow depends on `ponytail@ponytail` (the simplicity-reviewer's engine) and
 `mattpocock-skills@mattpocock`. Installing teamflow installs both from their
 own marketplaces. A copy synced from claude.ai (`ponytail@synced`) does not
@@ -44,6 +57,11 @@ mode also the toolchain to `.github/workflows/gate.yml`, in Forgejo mode to
 the branch the way you merge today. teamflow's own review flow starts once
 this is on the base branch. The `teamflow:setup` skill walks through it and
 lists the checks that the team works.
+
+A repository set up before the PR template had its `## Risk and how to revert`
+section does not get it from a plugin update, since `tf setup` leaves an
+existing file alone: copy the section from teamflow's
+`templates/pull_request_template.md` into `.github/pull_request_template.md`.
 
 **Auto mode.** A manager session reported on 2026-10-27 (Claude Code
 version not recorded; not re-run here) that auto mode refused `tf issue
@@ -87,6 +105,19 @@ Where to put the rule:
   gitignore it.
 
 The choice is yours. Other cases are untested.
+
+**Trust the folder first.** Claude Code applies the `permissions.allow` rules of
+the committed `.claude/settings.json`, `Bash(tf *)` included, only after you
+accept the workspace trust dialog for that repository. `claude -p` and SDK
+sessions never show the dialog: in a repository you have not trusted they
+skip the rules and print a `this workspace has not been trusted` warning to
+stderr. So before an unattended run, start `claude` once interactively in the
+repository and accept the dialog. The trust is stored for the repository root
+and covers its worktrees; trusting only a parent folder does not count. An
+untracked `.claude/settings.local.json` does not need this step under `-p`.
+(Read in the Claude Code docs,
+[permissions](https://code.claude.com/docs/en/permissions), "Project allow
+rules and workspace trust"; not run.)
 
 **Settings** live in `.claude/teamflow.json`; defaults apply for anything
 unset, and `teamflow-config` prints the effective values:
@@ -181,6 +212,12 @@ What this costs you:
   mode in a real run was not checked beyond these probes.
 - Not run: `settings.local.json`, user or managed `env`, the precedence for the
   opus variable, remapping `haiku`, and a real interactive session.
+
+**Effort.** Every agent file sets `effort: high`. `CLAUDE_CODE_EFFORT_LEVEL` in
+the environment overrides that for all of them, so leave it unset unless you
+mean to change every agent (read in the Claude Code docs,
+[sub-agents](https://code.claude.com/docs/en/sub-agents), frontmatter `effort`;
+not run).
 
 **Migrating:** `loop.max_iterations` and `loop.human_checkpoint` are removed.
 A `.claude/teamflow.json` that still sets either makes `teamflow-config`, and

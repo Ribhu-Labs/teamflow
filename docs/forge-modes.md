@@ -74,8 +74,13 @@ v15.0.11, read on 2026-12-15, not run: the live token got 403 there). The URL mu
 `https://`, with a publicly trusted certificate; plain `http://` is refused
 unless the host is loopback, and `SSL_CERT_FILE` is honoured only as far as
 Python's default TLS context honours it (not tested with a self-signed CA).
-`tf setup` writes `.forgejo/workflows/gate.yml`, whose `runs-on` must name a
-runner label your instance has. As on GitHub, it creates the branch protection
+`tf setup` writes `.forgejo/workflows/gate.yml`. Before you commit it, change
+its `runs-on` to a runner label your instance has (otherwise no runner picks the
+job up, and Forgejo cancels it after `ABANDONED_JOB_TIMEOUT`, 24 hours by
+default), and check that `actions/checkout` resolves there: Forgejo fetches it
+from the instance's `DEFAULT_ACTIONS_URL`, `https://data.forgejo.org` by default
+(both defaults: Forgejo's v15.0 configuration cheat sheet, read on 2026-12-27,
+not run). As on GitHub, it creates the branch protection
 only once that workflow is on the default branch: after the setup PR merges,
 run `tf setup --forge forgejo --apply` once more from the main worktree. If the
 token may not manage branch protection (403), `tf setup` says so and Forgejo
@@ -103,6 +108,30 @@ On GitHub, `tf pr gate` judges every required check and also the `gate` check, s
 has no wait, read in `bin/tf`), bounded by
 `TF_GATE_WAIT` and polled every `TF_GATE_POLL`; if your CI takes long, see
 `tf --help` for both settings and how long the wait can run.
+
+To set the wait for a project (GitHub and Forgejo mode), put it, in seconds, in
+the `env` block of `.claude/settings.json`; the default is 480:
+
+```json
+{ "env": { "TF_GATE_WAIT": "540" } }
+```
+
+Observed once (Claude Code 2.1.352, `claude -p`, a scratch repository): a
+subagent's Bash command printed the value set there. `tf` itself was not run in
+that session, and an interactive session was not tried; there the docs apply
+project `env` values only once the folder is trusted ([setup.md](setup.md),
+"Trust the folder first").
+
+Keep the wait below the Bash timeout of the call, with room to spare, because
+`tf` can run past its deadline by the last poll and the calls after it. The
+agent prompts ask for 600000 ms (600 s), which is also the Bash tool's default
+maximum; raising `BASH_MAX_TIMEOUT_MS` alone does not change what they ask for.
+A call that outlasts its timeout can be moved to the background, and in an
+interactive session a background subagent's command can move after 3 minutes,
+before its timeout (Claude Code docs,
+[tools-reference](https://code.claude.com/docs/en/tools-reference), read). The
+workflow rules say what an agent does then (`skills/workflow/SKILL.md`,
+"Issues and PRs: `tf`").
 
 Four read-only commands work in every mode: `tf pr checks N` (the checks, and the
 failed-step log of a red one; locally the tail of a fresh `scripts/gate.sh` run),
