@@ -236,7 +236,8 @@ needed), so no rule here depends on it.
   Stop and make the blocker your final message; do not proceed.
 
 ## Honesty
-Every report, PR body, review and Issue states only what you observed.
+Every report, PR body, review and Issue, and every document a PR changes,
+states only what you observed.
 - **Report what ran.** Give the exact command and its result for every
   check you claim. A check you did not run is "not verified", never "passes".
 - **Skipped is not passed.** A skipped, cancelled or unrun check is reported
@@ -430,8 +431,9 @@ When the project has `CONTEXT.md` (its glossary) or `docs/adr/` (its
 recorded decisions), read them before planning, implementing or reviewing,
 and use the terms as defined there. Reviewers flag a term used against its
 definition. A decision worth keeping (a trade-off, a rejected option, a
-convention) becomes an ADR; the `domain-modeling` skill writes ADRs and
-`CONTEXT.md` entries; it comes from the `mattpocock-skills` plugin, which
+convention) becomes an ADR. An ADR records the decision and why, and points
+to the test or code that holds it; it does not restate what the code does.
+The `domain-modeling` skill writes ADRs and `CONTEXT.md` entries; it comes from the `mattpocock-skills` plugin, which
 teamflow depends on.
 
 ## Issues
