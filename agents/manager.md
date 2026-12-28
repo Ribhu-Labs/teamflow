@@ -229,7 +229,12 @@ Issues research filed (`research_issues`, Phase 1), or the next iteration's Issu
    1. Check it: `tf pr view <N>` must show `state: open` and a `branch:` line
       that targets the base branch. A stacked PR (another target) waits: the
       report names its dependency, and impl-lead lists it once that has
-      merged.
+      merged. If it shows `merge state: behind` (the base moved on), spawn no
+      review-lead and count no round: resume impl-lead (by agent ID) with the
+      PR number and that reading, so its implementer merges the base into the
+      branch (never rebase or force-push), and wait for the new PR-ready
+      report. Any other `merge state:` value, or no such line (local mode
+      prints none), starts the round.
    2. Spawn a fresh review-lead (Spawning leads) with exactly: `per-PR mode.
       PR #<N>, branch <branch>, Issue #<issue or none>.` Nothing more: naming
       risks or what to check undermines the review. One spawn is one *round*;

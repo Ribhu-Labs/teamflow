@@ -115,7 +115,12 @@ needed), so no rule here depends on it.
      Issues it closes. impl-lead does not claim, review or merge.
   2. The manager spawns a fresh review-lead for each PR with "per-PR mode.
      PR #<N>, branch <branch>, Issue #<issue or none>." and nothing more. A
-     *round* is one such spawn. review-lead's report to the manager: the
+     *round* is one such spawn. When `tf pr view <N>` shows
+     `merge state: behind` before the spawn, the manager spawns no review-lead
+     and counts no round, but resumes impl-lead with that reading, so its
+     implementer merges the base into the branch (never rebase or force-push),
+     and waits for the new PR-ready report; any other value, or no such line
+     (local mode), starts the round. review-lead's report to the manager: the
      verdict and the head SHA it applies to, the merge state (merged,
      queued, or unmerged and why), the blocking findings (in the PR's
      verdict comment), how many non-blocking findings the comment holds, and

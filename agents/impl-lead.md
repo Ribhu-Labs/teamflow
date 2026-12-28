@@ -210,13 +210,16 @@ the one verdict and arms or runs the merge, in a round the manager starts
      `SendMessage(to: "<its agent ID>")` and the blocking findings, wait for
      its fix (on a remote forge, `github` or `forgejo`, it pushes it), then return a new PR-ready report for
      that PR. The manager starts the next round with a fresh review-lead.
-   - `merge state: behind`: on GitHub, workflow rules, Review and merge,
+   - `merge state: behind`, from review-lead's report or as the manager's own
+     reading before a round (that resume carries no verdict, because no round
+     ran: workflow rules, Handoffs, the PR loop, step 2). From review-lead: on
+     GitHub, workflow rules, Review and merge,
      *Queued merge* step 2; on Forgejo, *Forgejo `behind`*, where `tf pr merge`
      was refused with exit 3 and review-lead reports the PR unmerged because
-     it is behind the base. Confirm it with `tf pr view <N>` (its `merge state:`
+     it is behind the base. Either way, confirm it with `tf pr view <N>` (its `merge state:`
      line), then resume the implementer to merge the base branch into its
      branch (never rebase or force-push), then return a new PR-ready report;
-     the old verdict was for the old head.
+     an earlier verdict was for the old head.
    - Unmerged for another reason (the report says why, for example the gate
      or the queued merge): record the PR as escalated for your final report,
      and its stacked dependents with it.
