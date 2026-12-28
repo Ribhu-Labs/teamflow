@@ -75,10 +75,12 @@ v15.0.11, read on 2026-12-15, not run: the live token got 403 there). The URL mu
 unless the host is loopback, and `SSL_CERT_FILE` is honoured only as far as
 Python's default TLS context honours it (not tested with a self-signed CA).
 `tf setup` writes `.forgejo/workflows/gate.yml`. Before you commit it, change
-its `runs-on` to a runner label your instance has (otherwise the job waits
-forever), and check that `actions/checkout` resolves there: Forgejo fetches it
+its `runs-on` to a runner label your instance has (otherwise no runner picks the
+job up, and Forgejo cancels it after `ABANDONED_JOB_TIMEOUT`, 24 hours by
+default), and check that `actions/checkout` resolves there: Forgejo fetches it
 from the instance's `DEFAULT_ACTIONS_URL`, `https://data.forgejo.org` by default
-(Forgejo's v15.0 configuration cheat sheet, read on 2026-12-27). As on GitHub, it creates the branch protection
+(both defaults: Forgejo's v15.0 configuration cheat sheet, read on 2026-12-27,
+not run). As on GitHub, it creates the branch protection
 only once that workflow is on the default branch: after the setup PR merges,
 run `tf setup --forge forgejo --apply` once more from the main worktree. If the
 token may not manage branch protection (403), `tf setup` says so and Forgejo

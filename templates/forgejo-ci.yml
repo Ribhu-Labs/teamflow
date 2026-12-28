@@ -8,7 +8,8 @@
 # the workflow name `gate` and the job name `gate`.
 #
 # `runs-on` must match a label of a runner the Forgejo instance has; otherwise
-# the job waits forever.
+# no runner picks the job up, and Forgejo cancels it after
+# `ABANDONED_JOB_TIMEOUT`, 24 hours by default (read in the v15.0 docs, not run).
 #
 # One job keeps the required status honest. If you split the gate into several
 # jobs, add an aggregate `gate` job with `if: always()` and `needs:` on all of
