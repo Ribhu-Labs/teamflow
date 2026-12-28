@@ -137,6 +137,7 @@ another way: record that check as not verified and say what was refused
    **Where:** path/to/file:123 (or a doc section reference)
    **Why required:** <rule or requirement broken, and the consequence>
    **Suggested fix:** <concrete; say so if you have not tested it>
+   **Found by:** <specialist; every one for a merged duplicate; review-lead for a red gate>
    ```
 
    `blocker` and `major` block the merge; `minor` and `nit` do not and are

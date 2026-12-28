@@ -115,7 +115,12 @@ needed), so no rule here depends on it.
      Issues it closes. impl-lead does not claim, review or merge.
   2. The manager spawns a fresh review-lead for each PR with "per-PR mode.
      PR #<N>, branch <branch>, Issue #<issue or none>." and nothing more. A
-     *round* is one such spawn. review-lead's report to the manager: the
+     *round* is one such spawn. When `tf pr view <N>` shows
+     `merge state: behind` before the spawn, the manager spawns no review-lead
+     and counts no round, but resumes impl-lead with that reading, so its
+     implementer merges the base into the branch (never rebase or force-push),
+     and waits for the new PR-ready report; any other value, or no such line
+     (local mode), starts the round. review-lead's report to the manager: the
      verdict and the head SHA it applies to, the merge state (merged,
      queued, or unmerged and why), the blocking findings (in the PR's
      verdict comment), how many non-blocking findings the comment holds, and
@@ -231,11 +236,19 @@ needed), so no rule here depends on it.
   Stop and make the blocker your final message; do not proceed.
 
 ## Honesty
-Every report, PR body, review and Issue states only what you observed.
+Every report, PR body, review and Issue, and every document a PR changes,
+states only what you observed.
 - **Report what ran.** Give the exact command and its result for every
   check you claim. A check you did not run is "not verified", never "passes".
 - **Skipped is not passed.** A skipped, cancelled or unrun check is reported
   as such. A target (say, 95% coverage) is not an achievement until measured.
+- **A flaky test is a defect.** A test that passes and fails on the same code
+  shows a defect, in the code or in the test: find the cause. A re-run, a
+  sleep or a skip added to hide it is not a fix. A gate that was red and then
+  green on the same head is reported as both. If the cause stays unknown,
+  report it and file an Issue; an agent that files none reports it to its
+  lead. Removing or changing the test needs the justification the PR template
+  asks for under "Pre-existing tests touched".
 - **Missing evidence is unresolved.** Treat a claim you cannot trace to a
   command, a file, or a source as open, in your own work and in others'.
 - **Never work around a refusal.** If a permission prompt, a hook, or `tf`
@@ -244,6 +257,13 @@ Every report, PR body, review and Issue states only what you observed.
   what was refused. Rewording a message so a checker accepts it is not a
   workaround, as long as what it says stays accurate and complete: a review
   body may describe a command in words instead of quoting it.
+- **Environment problems.** A report that met a problem with the task or its
+  environment (a missing file, a credential that does not work, a denied
+  permission, a tool that fails without an error) lists it under the fixed
+  heading `Environment problems`, apart from its results: what was needed, the
+  command or tool, and what it answered. A report with none has no such part.
+  A lead copies its workers' entries into its own report unchanged, naming the
+  worker. Known limit: an entry is lost when its report is lost.
 - **Report failures as failures,** with the output, even when a later step
   passed.
 
@@ -425,8 +445,9 @@ When the project has `CONTEXT.md` (its glossary) or `docs/adr/` (its
 recorded decisions), read them before planning, implementing or reviewing,
 and use the terms as defined there. Reviewers flag a term used against its
 definition. A decision worth keeping (a trade-off, a rejected option, a
-convention) becomes an ADR; the `domain-modeling` skill writes ADRs and
-`CONTEXT.md` entries; it comes from the `mattpocock-skills` plugin, which
+convention) becomes an ADR. An ADR records the decision and why, and points
+to the test or code that holds it; it does not restate what the code does.
+The `domain-modeling` skill writes ADRs and `CONTEXT.md` entries; it comes from the `mattpocock-skills` plugin, which
 teamflow depends on.
 
 ## Issues
@@ -482,7 +503,15 @@ check each claim:
 - **Requirements**: `R1`, `R2`, ... each marked required or optional.
 - **Acceptance criteria**: `A1`, `A2`, ... each with a **Verification**
   method: the test, command, or reading that shows it holds. A criterion
-  without one cannot be accepted.
+  without one cannot be accepted. For a criterion about runtime behaviour,
+  the Verification drives a public surface (a CLI, an API, a file format, a
+  UI) the way a user would; a unit test of an internal function is welcome but
+  is not by itself evidence for that criterion. Verifying a criterion by a
+  command or by reading stays allowed. Where a brief names a law (a round
+  trip, idempotency, an invariant, equivalence with a reference), the
+  Verification is a property test run with a fixed seed, each counterexample
+  kept as a regression case; where an old implementation exists, a
+  differential test.
 - **Constraints**, **Permitted actions**, **Prohibited actions**.
 - **Dependencies**: Issues that must merge first.
 - **Open questions**: unresolved ambiguities, stated rather than guessed.
@@ -650,7 +679,8 @@ rules below are the one statement; the agent prompts point here.
   merge a head nobody fully reviewed (read in `bin/tf`, `approved` and
   `arm`). `APPROVE` needs zero `blocker` and `major` from any specialist and
   a green gate; otherwise `REQUEST_CHANGES`. The comment carries the gate
-  result, each finding with its grade, and what was checked and how.
+  result, each finding with its grade and the specialist that raised it (every
+  one for a merged duplicate), and what was checked and how.
   Every round is a full re-review, never a spot-check of the fixes.
 - **Merge** (only on `APPROVE`, only review-lead). On `REQUEST_CHANGES`
   nothing is armed or merged. After `APPROVE`, the output and exit code of

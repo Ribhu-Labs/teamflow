@@ -112,7 +112,8 @@ Each Issue:
   - **Objective**: the one outcome, and why it matters
   - **Requirements**: `R1`, `R2`, ... each required or optional
   - **Acceptance criteria**: `A1`, `A2`, ... each with its **Verification**
-    method (the test, command, or reading that shows it holds)
+    method (the test, command, or reading that shows it holds); for a
+    behavioural criterion, name the public surface it is verified through
   - **Scope**: which files or modules are involved (be specific)
   - **Constraints**, **Permitted actions**, **Prohibited actions**
   - **Dependencies**: which other Issues must merge first (link them)
