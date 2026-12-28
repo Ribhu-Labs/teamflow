@@ -19,6 +19,8 @@ answered it (observed with curl -A Python-urllib/3.15, 2026-12-09, not modelled 
 with rel="next" points at the next. "labels" are the repository's label names: adding an unknown one
 is answered 200 and ignored, as observed live (no 422). "redirect" makes every call a 302.
 
+An Issue in "issues" is {title, body, state "open" or "closed", labels, comments, created_at}, the last under the name and in
+the form the API has (`Created time.Time`, json "created_at": read in modules/structs/issue.go at v15.0.11 and v15.0.12).
 A PR in "prs" is {title, body, head (a branch of the bare repository), base, state "open" or "closed", merged,
 and optionally mergeable, oid (a head SHA instead of the branch's)}; Issues and PRs share one number sequence.
 "statuses" maps a SHA to its statuses, as POST /statuses/<sha> stores them with a per-SHA "index", and the combined
@@ -69,7 +71,7 @@ def paged(state, query, items, url):
 
 def issue_json(state, n):
     i = state["issues"][n]
-    return {"number": int(n), "title": i["title"], "body": i["body"], "state": i["state"],
+    return {"number": int(n), "title": i["title"], "body": i["body"], "state": i["state"], "created_at": i["created_at"],
             "labels": [{"name": l} for l in i["labels"]], "html_url": f"https://forge.test/{REPO}/issues/{n}"}
 
 
@@ -159,13 +161,14 @@ def routes(state, method, path, query, body, fake):
     if (m := match("GET", "/issues")) is not None:
         want = [i for i in query.get("labels", [""])[0].split(",") if i]  # AND, as Forgejo's labels= is
         items = [issue_json(state, n) for n, i in state["issues"].items()
-                 if i["state"] == query.get("state", ["open"])[0] and set(want) <= set(i["labels"])]
+                 if query.get("state", ["open"])[0] in (i["state"], "all") and set(want) <= set(i["labels"])]
         items, link = paged(state, query, items, base_url + path)
         raise Reply(200, items, link)
     if (m := match("POST", "/issues")) is not None:
         n = str(state["next"])
         state["next"] += 1
-        state["issues"][n] = {"title": body["title"], "body": body["body"], "state": "open", "labels": [], "comments": []}
+        state["issues"][n] = {"title": body["title"], "body": body["body"], "state": "open", "labels": [], "comments": [],
+                              "created_at": f"2025-12-{int(n):02}T09:00:00+01:00"}
         raise Reply(201, issue_json(state, n))
     if (m := match("GET", r"/issues/(\d+)")) is not None:
         if m[0] in state["prs"]:  # the issues route answers for PRs too, marked by a pull_request object
