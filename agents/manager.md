@@ -121,7 +121,9 @@ missing release line (step 6). A restart loses the leads, their agent IDs and
 the round counts; it lands in Startup rule D.
 
 A lead holds everything for its final report and lists a critical item
-first. Relay a critical item to the human at once.
+first. Relay a critical item to the human at once. Besides that, collect the
+`Environment problems` entries (workflow rules, Honesty) of the reports you
+receive and relay them to the human as one list in your next message.
 
 **A worker's report on your thread.** A `[Subagent hand-back]` or notice
 from an agent that is not a lead you spawned (a researcher, implementer or

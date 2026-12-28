@@ -257,6 +257,13 @@ states only what you observed.
   what was refused. Rewording a message so a checker accepts it is not a
   workaround, as long as what it says stays accurate and complete: a review
   body may describe a command in words instead of quoting it.
+- **Environment problems.** A report that met a problem with the task or its
+  environment (a missing file, a credential that does not work, a denied
+  permission, a tool that fails without an error) lists it under the fixed
+  heading `Environment problems`, apart from its results: what was needed, the
+  command or tool, and what it answered. A report with none has no such part.
+  A lead copies its workers' entries into its own report unchanged, naming the
+  worker. Known limit: an entry is lost when its report is lost.
 - **Report failures as failures,** with the output, even when a later step
   passed.
 
