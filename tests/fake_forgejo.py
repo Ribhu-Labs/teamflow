@@ -19,19 +19,22 @@ answered it (observed with curl -A Python-urllib/3.15, 2026-12-09, not modelled 
 with rel="next" points at the next. "labels" are the repository's label names: adding an unknown one
 is answered 200 and ignored, as observed live (no 422). "redirect" makes every call a 302.
 
+An Issue in "issues" is {title, body, state "open" or "closed", labels, comments, created_at}, the last under the name and in
+the form the API has (`Created time.Time`, json "created_at": read in modules/structs/issue.go at v15.0.11 and v15.0.12).
 A PR in "prs" is {title, body, head (a branch of the bare repository), base, state "open" or "closed", merged,
 and optionally mergeable, oid (a head SHA instead of the branch's)}; Issues and PRs share one number sequence.
 "statuses" maps a SHA to its statuses, as POST /statuses/<sha> stores them with a per-SHA "index", and the combined
 status answers the latest of each context under the key `status` (the key the Forgejo struct has; the create call takes
-`state`). "protection_contexts" is the base branch's required contexts (null: no status check rule). "gate_seq" maps a
+`state`). With no status it answers `"statuses": null`, as the server does (read in routers/api/v1/repo/status.go and
+modules/structs/status.go at v15.0.11 and v15.0.12, not observed). "protection_contexts" is the base branch's required contexts (null: no status check rule). "gate_seq" maps a
 SHA to the states the `gate / gate (pull_request)` status takes on successive reads of its combined status, then keeps
 the last ("empty": no such status, "unreadable": the read fails with a 502). "revoke_on_pending" and "change_on_pending"
 ({"pr": n, "set": {...}} fields of the PR) act when a combined status read holds a pending status, as a rejection
 or a push, retarget or close would meanwhile. "merge_reply" ({"code", "message"}) answers every merge with it;
 "block_outdated" makes a merge of a head behind its base a 405. "retarget_children" (default true) is the server
 setting RETARGET_CHILDREN_ON_MERGE, which acts only when the merge sends delete_branch_after_merge. "read_fault" maps
-"pr", "status" or "compare" to {"after": n, "mode": "error" | "garbage"}: that read succeeds n times, then fails
-with a 502 or answers text that is not JSON. "remote_files" lists the paths the contents API finds on the default branch. "protections" are the branch protection rules
+"pr", "status" or "compare" to {"after": n, "mode": "error" | "garbage" | "reply"}: that read succeeds n times, then fails
+with a 502, answers text that is not JSON, or answers the JSON under "reply". "remote_files" lists the paths the contents API finds on the default branch. "protections" are the branch protection rules
 (POST stores the body as sent); "protections_forbidden" answers every protection call with a 403, as a token without
 admin rights would get (read in the source, not run). POST /labels without a `color` is a 422, as the swagger's `required` says.
 """
@@ -68,7 +71,7 @@ def paged(state, query, items, url):
 
 def issue_json(state, n):
     i = state["issues"][n]
-    return {"number": int(n), "title": i["title"], "body": i["body"], "state": i["state"],
+    return {"number": int(n), "title": i["title"], "body": i["body"], "state": i["state"], "created_at": i["created_at"],
             "labels": [{"name": l} for l in i["labels"]], "html_url": f"https://forge.test/{REPO}/issues/{n}"}
 
 
@@ -91,6 +94,8 @@ def fault(state, key):
         calls = state.setdefault("read_calls", {})
         calls[key] = calls.get(key, 0) + 1
         if calls[key] > spec.get("after", 0):
+            if spec["mode"] == "reply":
+                raise Reply(200, spec["reply"])
             raise Reply(200, "<html>boom</html>") if spec["mode"] == "garbage" else Reply(502, {"message": "bad gateway"})
 
 
@@ -118,6 +123,8 @@ def combined_status(state, query, url, sha):
             change = state.pop("change_on_pending")
             state["prs"][change["pr"]].update(change["set"])
     items, link = paged(state, query, list(latest.values()), url)
+    if not items:  # the server's empty CombinedStatus: its nil slice is null, not []
+        return {"sha": "", "statuses": None, "total_count": 0}, link
     return {"sha": sha, "statuses": items, "total_count": len(latest)}, link
 
 
@@ -154,13 +161,14 @@ def routes(state, method, path, query, body, fake):
     if (m := match("GET", "/issues")) is not None:
         want = [i for i in query.get("labels", [""])[0].split(",") if i]  # AND, as Forgejo's labels= is
         items = [issue_json(state, n) for n, i in state["issues"].items()
-                 if i["state"] == query.get("state", ["open"])[0] and set(want) <= set(i["labels"])]
+                 if query.get("state", ["open"])[0] in (i["state"], "all") and set(want) <= set(i["labels"])]
         items, link = paged(state, query, items, base_url + path)
         raise Reply(200, items, link)
     if (m := match("POST", "/issues")) is not None:
         n = str(state["next"])
         state["next"] += 1
-        state["issues"][n] = {"title": body["title"], "body": body["body"], "state": "open", "labels": [], "comments": []}
+        state["issues"][n] = {"title": body["title"], "body": body["body"], "state": "open", "labels": [], "comments": [],
+                              "created_at": f"2025-12-{int(n):02}T09:00:00+01:00"}
         raise Reply(201, issue_json(state, n))
     if (m := match("GET", r"/issues/(\d+)")) is not None:
         if m[0] in state["prs"]:  # the issues route answers for PRs too, marked by a pull_request object

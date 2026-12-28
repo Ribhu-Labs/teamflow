@@ -6,7 +6,7 @@
     tf setup [--forge local|github|forgejo] [--remote R] [--url U] [--apply]   # dry run without --apply; R defaults to the configured remote; U (the Forgejo server URL) is required with forgejo unless forgejo_url is configured
     tf worktree [--apply]                        # list the leftover .claude/worktrees/agent-* worktrees and worktree-agent-* branches; --apply removes only those holding no work (a commit only a HEAD reflog holds counts as work), never forced; refused (exit 2) when started inside .claude/worktrees/, also through -C
     tf issue create --title T (--body B | --body-file F) [--label L ...]   # F may be - for stdin
-    tf issue list [--label L ...]                # open Issues carrying any label
+    tf issue list [--state open|closed|all] [--label L ...]   # Issues carrying any label, tab-separated: number, title, labels, creation date; default open; a state other than open adds a state column; on GitHub at most the 200 newest
     tf issue view N
     tf issue comment N (--body B | --body-file F)   # F may be - for stdin
     tf issue edit N [--add-label L ...] [--remove-label L ...]   # at least one flag
@@ -375,15 +375,15 @@ class Local:
                        "labels": labels, "state": "open", "comments": []})
         print(f"#{n}")
 
-    def issue_list(self, labels):
+    def issue_list(self, labels, state="open"):
         for path in sorted(self.items.glob("*.json"), key=lambda p: int(p.stem)):
             r = json.loads(read_file(path))
-            if r["kind"] == "issue" and r["state"] == "open" and (not labels or set(labels) & set(r["labels"])):
-                print(f"#{r['number']}\t{r['title']}\t{','.join(r['labels'])}")
+            if r["kind"] == "issue" and state in ("all", r["state"]) and (not labels or set(labels) & set(r["labels"])):
+                print(f"#{r['number']}\t{r['title']}\t{','.join(r['labels'])}\t{r['created_at']}" + ("" if state == "open" else f"\t{r['state']}"))
 
     def issue_view(self, n):
         r = self._load(n, "issue")
-        print(f"#{n} {r['title']}\nstate: {r['state']}\nlabels: {', '.join(r['labels']) or '-'}\n\n{r['body']}")
+        print(f"#{n} {r['title']}\nstate: {r['state']}\nlabels: {', '.join(r['labels']) or '-'}\ncreated: {r['created_at']}\n\n{r['body']}")
         for c in r["comments"]:
             print(f"\n--- comment {c['at']}\n{c['body']}")
 
@@ -641,19 +641,19 @@ class GitHub:
         print(self.gh("issue", "create", "--title", title, "--body", body,
                       *[a for label in labels for a in ("--label", label)]))
 
-    def issue_list(self, labels):
-        args = ["issue", "list", "--state", "open", "--json", "number,title,labels", "--limit", "200"]
+    def issue_list(self, labels, state="open"):
+        args = ["issue", "list", "--state", state, "--json", "number,title,labels,createdAt,state", "--limit", "200"]
         if labels:
             args += ["--search", "label:" + ",".join(f'"{label}"' for label in labels)]
         for i in json.loads(self.gh(*args)):
-            print(f"#{i['number']}\t{i['title']}\t{','.join(l['name'] for l in i['labels'])}")
+            print(f"#{i['number']}\t{i['title']}\t{','.join(l['name'] for l in i['labels'])}\t{i['createdAt']}" + ("" if state == "open" else f"\t{i['state'].lower()}"))
 
     def issue_view(self, n):
         # Formatted from JSON: `gh issue view --comments` prints only the comments
         # when stdout is not a terminal, and agents never have one.
-        i = json.loads(self.gh("issue", "view", str(n), "--json", "title,state,labels,body,comments"))
+        i = json.loads(self.gh("issue", "view", str(n), "--json", "title,state,labels,createdAt,body,comments"))
         print(f"#{n} {i['title']}\nstate: {i['state'].lower()}\n"
-              f"labels: {', '.join(l['name'] for l in i['labels']) or '-'}\n\n{i['body']}")
+              f"labels: {', '.join(l['name'] for l in i['labels']) or '-'}\ncreated: {i['createdAt']}\n\n{i['body']}")
         for c in i["comments"]:
             print(f"\n--- comment {c['createdAt']}\n{c['body']}")
 
@@ -1027,7 +1027,8 @@ class Forgejo:
         out, page = [], 1
         while True:
             items, link = self.fetch("GET", f"{path}{'&' if '?' in path else '?'}page={page}&limit=50")
-            items = items[key] if key and isinstance(items, dict) else items
+            if key and isinstance(items, dict):
+                items = [] if items[key] is None else items[key]  # Forgejo sends an empty list there as null; a missing key stays an error
             if not isinstance(items, list):
                 raise RuntimeError(f"GET {path} did not answer with a list")
             out += items
@@ -1056,18 +1057,18 @@ class Forgejo:
         if missing := [l for l in names if l not in got]:
             raise RuntimeError(f"label {', '.join(missing)} does not exist in the repository (tf setup creates them)")
 
-    def issue_list(self, labels):
+    def issue_list(self, labels, state="open"):
         # Forgejo's labels= filter is AND, and drops an unknown name silently (read in the source): filter here, any label.
-        for i in self.pages(f"{self.repo}/issues?state=open&type=issues"):
+        for i in self.pages(f"{self.repo}/issues?state={state}&type=issues"):
             names = [l["name"] for l in i["labels"]]
             if not labels or set(labels) & set(names):
-                print(f"#{i['number']}\t{i['title']}\t{','.join(names)}")
+                print(f"#{i['number']}\t{i['title']}\t{','.join(names)}\t{i['created_at']}" + ("" if state == "open" else f"\t{i['state']}"))
 
     def issue_view(self, n):
         i = self.issue(n)
         comments = self.pages(f"{self.repo}/issues/{n}/comments")
         print(f"#{n} {i['title']}\nstate: {i['state']}\n"
-              f"labels: {', '.join(l['name'] for l in i['labels']) or '-'}\n\n{i['body']}")
+              f"labels: {', '.join(l['name'] for l in i['labels']) or '-'}\ncreated: {i['created_at']}\n\n{i['body']}")
         for c in comments:
             print(f"\n--- comment {c['created_at']}\n{c['body']}")
 
@@ -1579,7 +1580,9 @@ def main():
     c.add_argument("--title", required=True)
     body_args(c)
     c.add_argument("--label", action="append", default=[])
-    issue.add_parser("list").add_argument("--label", action="append", default=[])
+    c = issue.add_parser("list")
+    c.add_argument("--state", choices=["open", "closed", "all"], default="open")
+    c.add_argument("--label", action="append", default=[])
     issue.add_parser("view").add_argument("n", type=int)
     c = issue.add_parser("comment")
     c.add_argument("n", type=int)
@@ -1631,7 +1634,7 @@ def main():
             print(f.cfg["forge"])
         elif a.noun == "issue":
             {"create": lambda: f.issue_create(check_title(a.title), body(a), check_labels(a.label)),
-             "list": lambda: f.issue_list(a.label),
+             "list": lambda: f.issue_list(a.label, a.state),
              "view": lambda: f.issue_view(a.n),
              "comment": lambda: f.issue_comment(a.n, body(a)),
              "edit": lambda: f.issue_edit(a.n, *edit_labels(a)),

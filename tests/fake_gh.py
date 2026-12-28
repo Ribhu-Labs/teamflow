@@ -33,6 +33,8 @@ The rules API (`repos/<slug>/rules/branches/<base>`, read-only) answers with a `
 the contexts of "rule_contexts", else `gate` and `teamflow/code-review` when "required" is set, else no rules;
 "rules_error" makes it fail with an HTTP 500. The answer's shape follows one real call on this repository.
 "run_logs" maps a run id to the text `run view <id> --log-failed` prints ("run_log_error" makes it fail with an HTTP 502).
+An Issue's "createdAt" is set when it is created. `issue list` and `issue view` answer only the `--json` fields asked for, and
+`issue list --state open|closed|all` filters by the Issue's "state".
 A PR's "comments" key is its list of comments, as gh prints them (`author.login`, `createdAt`, `body`); `pr view --json reviews`
 answers the reviews made by `pr review`. `pr list --state open|closed|merged|all` filters by the PR's "state".
 "read_fault" maps "view" (`pr view`) or "status" (the commit status read) to {"after": n, "mode": "error" | "garbage"}:
@@ -89,6 +91,12 @@ def fault(state, key):
     sys.exit(1)
 
 
+def issue_json(state, n, args):
+    i = {**state["issues"][n], "number": int(n)}
+    i["labels"] = [{"name": l} for l in i["labels"]]
+    return {k: i[k] for k in opt(args, "--json").split(",")}
+
+
 def pr_json(state, n):
     p = state["prs"][n]
     head = p.get("oid") or git("rev-parse", f"refs/heads/{p['head']}")
@@ -118,22 +126,20 @@ def main():
             n = str(state["next"])
             state["next"] += 1
             state["issues"][n] = {"title": opt(rest, "--title"), "body": opt(rest, "--body"),
-                                  "labels": opt(rest, "--label", many=True), "state": "OPEN", "comments": []}
+                                  "labels": opt(rest, "--label", many=True), "state": "OPEN", "comments": [],
+                                  "createdAt": f"2025-12-{int(n):02}T09:00:00Z"}
             save(state)
             print(f"https://github.com/me/repo/issues/{n}")
         elif verb == "list":
             wanted = re.findall(r'"([^"]+)"', opt(rest, "--search") or "")
-            out = [{"number": int(n), "title": i["title"], "labels": [{"name": l} for l in i["labels"]]}
-                   for n, i in state["issues"].items()
-                   if i["state"] == "OPEN" and (not wanted or set(wanted) & set(i["labels"]))]
-            print(json.dumps(out))
+            shown = {"open": ["OPEN"], "closed": ["CLOSED"], "all": ["OPEN", "CLOSED"]}[opt(rest, "--state") or "open"]
+            print(json.dumps([issue_json(state, n, rest) for n, i in state["issues"].items()
+                              if i["state"] in shown and (not wanted or set(wanted) & set(i["labels"]))]))
         elif verb in ("view", "comment", "edit", "close") and rest[0] not in state["issues"]:
             # gh: "GraphQL: Could not resolve to an Issue" (not run against real gh)
             sys.exit("could not resolve to an Issue with the number of " + rest[0])
         elif verb == "view":
-            i = state["issues"][rest[0]]
-            print(json.dumps({"title": i["title"], "state": i["state"], "body": i["body"],
-                              "labels": [{"name": l} for l in i["labels"]], "comments": i["comments"]}))
+            print(json.dumps(issue_json(state, rest[0], rest)))
         elif verb == "comment":
             state["issues"][rest[0]]["comments"].append({"createdAt": "2026-01-01T00:00:00Z", "body": opt(rest, "--body")})
             save(state)
