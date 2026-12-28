@@ -242,6 +242,13 @@ states only what you observed.
   check you claim. A check you did not run is "not verified", never "passes".
 - **Skipped is not passed.** A skipped, cancelled or unrun check is reported
   as such. A target (say, 95% coverage) is not an achievement until measured.
+- **A flaky test is a defect.** A test that passes and fails on the same code
+  shows a defect, in the code or in the test: find the cause. A re-run, a
+  sleep or a skip added to hide it is not a fix. A gate that was red and then
+  green on the same head is reported as both. If the cause stays unknown,
+  report it and file an Issue; an agent that files none reports it to its
+  lead. Removing or changing the test needs the justification the PR template
+  asks for under "Pre-existing tests touched".
 - **Missing evidence is unresolved.** Treat a claim you cannot trace to a
   command, a file, or a source as open, in your own work and in others'.
 - **Never work around a refusal.** If a permission prompt, a hook, or `tf`
@@ -489,7 +496,15 @@ check each claim:
 - **Requirements**: `R1`, `R2`, ... each marked required or optional.
 - **Acceptance criteria**: `A1`, `A2`, ... each with a **Verification**
   method: the test, command, or reading that shows it holds. A criterion
-  without one cannot be accepted.
+  without one cannot be accepted. For a criterion about runtime behaviour,
+  the Verification drives a public surface (a CLI, an API, a file format, a
+  UI) the way a user would; a unit test of an internal function is welcome but
+  is not by itself evidence for that criterion. Verifying a criterion by a
+  command or by reading stays allowed. Where a brief names a law (a round
+  trip, idempotency, an invariant, equivalence with a reference), the
+  Verification is a property test run with a fixed seed, each counterexample
+  kept as a regression case; where an old implementation exists, a
+  differential test.
 - **Constraints**, **Permitted actions**, **Prohibited actions**.
 - **Dependencies**: Issues that must merge first.
 - **Open questions**: unresolved ambiguities, stated rather than guessed.
