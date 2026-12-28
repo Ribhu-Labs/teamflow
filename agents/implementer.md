@@ -64,10 +64,16 @@ scope.
    cannot fix it within your owned files, commit what you have, do not open
    a PR, and stop and report the failing checks.
 2. `git -C <worktree-path> status`: only your owned files changed, and the tree is clean.
-3. Write the PR body from `.github/pull_request_template.md`: fill in every
+3. Check what your documents say about the code. List each sentence the diff
+   adds or changes in a document that says what the code does, with the
+   file:line or the run that shows it. Drop or qualify every other one,
+   including an "only", "no others" or "at most" you have not shown. If that
+   changed a file, commit it and repeat steps 1 and 2. The PR body reports how
+   many statements you checked and how many you corrected, not the list.
+4. Write the PR body from `.github/pull_request_template.md`: fill in every
    section, including `Closes #<number>` for each Issue and the gate table
-   from your own run, and pass it as a quoted heredoc (step 4).
-4. Publish (base branch from your brief: `main`, or the dependency's branch):
+   from your own run, and pass it as a quoted heredoc (step 5).
+5. Publish (base branch from your brief: `main`, or the dependency's branch):
    ```bash
    tf -C <worktree-path> pr create --title '<type>(<scope>): <description>' --base <base-branch> --body-file - <<'EOF'
    <the filled-in template>
@@ -79,17 +85,18 @@ scope.
    refuses a dirty tree, the base branch, a detached HEAD, or an unedited
    template, and on a remote forge (`tf mode` is `github` or `forgejo`) it
    pushes the branch first.
-5. Stop and report (your final message; call `SubagentHandback` if you have
+6. Stop and report (your final message; call `SubagentHandback` if you have
    that tool, since plain final text is not delivered): PR number, Issues closed,
    gate result, any caveats. You never spawn a reviewer and never merge or arm
    auto-merge (`tf pr create` arms nothing): the manager
    spawns review-lead, whose APPROVE arms auto-merge or leads to a merge.
-6. If the reviewer requests changes, impl-lead resumes you with the
+7. If the reviewer requests changes, impl-lead resumes you with the
    findings. Fix every `blocker` and `major` on the same branch (check each
-   suggested fix before adopting it), re-run the gate, and report again.
+   suggested fix before adopting it), re-run the gate, run step 3 on what the
+   fix adds or changes, and report again.
    When `tf mode` is not `local`, `git -C <worktree-path> push` the fix first; locally the branch is
    already visible to the reviewer. If the fix changes what the PR body
-   states (the gate table, the `Closes` lines), replace the body with
+   states (the gate table, the `Closes` lines, the step 3 counts), replace the body with
    `tf pr edit <N> --body-file -` and a quoted heredoc, never `gh pr edit`
    (workflow rules, "Opening a PR").
 

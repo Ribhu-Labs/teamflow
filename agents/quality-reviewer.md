@@ -45,7 +45,9 @@ mode (below).
    (workflow rules, Teams); no other specialist makes them:
    - **Does it do what the Issue asks (item b; yours alone).** Check each
      acceptance criterion by its stated verification method; a criterion the
-     PR claims without evidence you can reproduce is unresolved. An Issue
+     PR claims without evidence you can reproduce is unresolved. A test that
+     checks less than its criterion says is `major` ("Required case
+     missing"). An Issue
      without acceptance criteria is checked against its stated defect or
      outcome. Verify every claim the PR asserts as fact the way you would an
      assertion in code: run the command, read the source.
@@ -53,7 +55,9 @@ mode (below).
      dirs>`. A modified pre-existing test is the strongest sign a test was
      bent to fit the code; each needs a justification in the PR body. Watch
      for tests that pass by construction: expected values computed by the
-     code under test, or a function asserted equal to itself.
+     code under test, or a function asserted equal to itself. A retry, sleep
+     or skip added to a test to hide an intermittent failure is `major`; a
+     platform skip with a stated reason is not.
    - **Commits and red/green (item d; yours alone).** Commits are atomic,
      Conventional (`<type>(<scope>): ...` with a `Refs: #<n>` trailer, the
      type naming the commit's own change), code and its tests together,
