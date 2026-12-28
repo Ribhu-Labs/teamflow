@@ -543,7 +543,7 @@ class Local:
             git("checkout", "--quiet", "--detach", old)
         subject = f"Merge {r['branch']}: {r['title']}"
         trailer = "\n".join([*(f"Closes #{i}" for i in closes(r["body"])),
-                             f"Reviewed-by: teamflow:review-lead (round {len(r['reviews'])})"])
+                             f"Reviewed-by: teamflow review (round {len(r['reviews'])})"])
         # On the base branch git would add its branch.<base>.mergeoptions (--no-commit leaves the merge unfinished).
         merged = subprocess.run(["git", "-c", f"branch.{base}.mergeoptions=", "merge", "--no-ff", "--quiet", "-m", subject, "-m", trailer, tip],
                                 text=True, capture_output=True)
@@ -764,7 +764,7 @@ class GitHub:
 
     def pr_claim(self, n):
         # ponytail: check-then-set, so two claims in the same instant can both win.
-        # Only the one lead that owns a PR ever claims it; add a nonce re-read if that changes.
+        # Only the reviewer that holds the round claims a PR; add a nonce re-read if that changes.
         sha = self.head(n)["headRefOid"]
         latest = self.statuses(sha)
         if latest and latest[0]["state"] == "pending":
@@ -880,7 +880,7 @@ class GitHub:
             raise Refused(f"#{n}'s head moved since {sha[:12]}; review the new head")
         self.gh("pr", "review", str(n), "--comment", "--body", body)
         state = "success" if verdict == "APPROVE" else "failure"
-        self.set_status(sha, state, f"{verdict} by teamflow:review-lead")
+        self.set_status(sha, state, f"{verdict} by teamflow review")
         print(f"#{n}: {verdict} recorded at {sha[:12]}")
         if verdict == "APPROVE":
             self.arm(n, pr)
@@ -909,7 +909,7 @@ class GitHub:
             raise ArmFailed(f"verdict recorded, but auto-merge was not enabled ({e}); run tf pr merge {n}")
 
     def merge_args(self, n, pr):
-        body = "\n".join([*(f"Closes #{i}" for i in closes(pr["body"])), "Reviewed-by: teamflow:review-lead"])
+        body = "\n".join([*(f"Closes #{i}" for i in closes(pr["body"])), "Reviewed-by: teamflow review"])
         return ["pr", "merge", str(n), "--merge", "--match-head-commit", pr["headRefOid"],
                 "--subject", f"Merge {pr['headRefName']}: {pr['title']}", "--body", body]
 
@@ -1266,7 +1266,7 @@ class Forgejo:
         print(git("diff", f"FETCH_HEAD...{pr['sha']}", "--", *paths))
 
     def pr_claim(self, n):
-        # ponytail: check-then-set, so two claims in the same instant can both win; only the lead that owns a PR claims it.
+        # ponytail: check-then-set, so two claims in the same instant can both win; only the reviewer that holds the round claims a PR.
         sha = self.pr(n)["sha"]
         latest = self.review_status(sha)
         if latest and latest[0]["status"] == "pending":
@@ -1296,7 +1296,7 @@ class Forgejo:
             raise Refused(f"#{n}'s head moved since {sha[:12]}; review the new head")
         # The PR's author cannot approve or reject its own PR (422) and every agent shares one login: a COMMENT review, and the status.
         self.fetch("POST", f"{self.repo}/pulls/{n}/reviews", {"event": "COMMENT", "body": body, "commit_id": sha})
-        self.set_status(sha, "success" if verdict == "APPROVE" else "failure", f"{verdict} by teamflow:review-lead")
+        self.set_status(sha, "success" if verdict == "APPROVE" else "failure", f"{verdict} by teamflow review")
         print(f"#{n}: {verdict} recorded at {sha[:12]}")
         if verdict == "APPROVE":
             print(f"#{n} targets {pr['base']}, not {self.cfg['base']}: merge its dependency first" if pr["base"] != self.cfg["base"]
@@ -1322,7 +1322,7 @@ class Forgejo:
         code, data, _ = self.call("POST", f"{self.repo}/pulls/{n}/merge", {
             "Do": "merge", "head_commit_id": pr["sha"], "delete_branch_after_merge": True,  # the delete is what retargets stacked PRs
             "MergeTitleField": f"Merge {pr['branch']}: {pr['title']}",
-            "MergeMessageField": "\n".join([*(f"Closes #{i}" for i in closes(pr["body"])), "Reviewed-by: teamflow:review-lead"])})
+            "MergeMessageField": "\n".join([*(f"Closes #{i}" for i in closes(pr["body"])), "Reviewed-by: teamflow review"])})
         reason = data.get("message") if isinstance(data, dict) else str(data)[:200]
         if code == 201:
             raise RuntimeError(f"#{n}: the server queued an auto-merge, which tf never asks for; cancel it on the server and report this")

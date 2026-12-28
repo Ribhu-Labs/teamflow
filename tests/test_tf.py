@@ -246,7 +246,7 @@ class LocalFlow(unittest.TestCase):
         log = git("log", "-1", "--format=%s%n%b", cwd=self.main)
         self.assertIn("Merge feat/1-v2: feat: v2", log)
         self.assertIn("Closes #1", log)
-        self.assertIn("Reviewed-by: teamflow:review-lead (round 3)", log)
+        self.assertIn("Reviewed-by: teamflow review (round 3)", log)
         self.assertIn("state: closed", self.ok("issue", "view", "1"))
         merged = self.ok("pr", "view", "2")
         self.assertIn("state: merged", merged)
@@ -727,7 +727,7 @@ class GitHubFlow(unittest.TestCase):
 
         self.code(3, "pr", "review", "2", "--verdict", "APPROVE", "--sha", "0" * 40, "--body", "x", cwd=self.rev)
         self.ok("pr", "review", "2", "--verdict", "APPROVE", "--sha", head, "--body", "**Verdict: APPROVE**", cwd=self.rev)
-        self.assertIn("success (APPROVE by teamflow:review-lead)", self.ok("pr", "view", "2"))
+        self.assertIn("success (APPROVE by teamflow review)", self.ok("pr", "view", "2"))
         self.assertEqual(self.gh_state()["reviews"][-1]["body"], "**Verdict: APPROVE**")
 
         # a push after the approval: the new head has no verdict
@@ -1203,7 +1203,7 @@ class GitHubFlow(unittest.TestCase):
         merges = self.gh_state()["merges"]
         self.assertEqual(len(merges), 1)  # exactly one, with no tf pr merge after the review
         self.assertEqual(merges[0], {"pr": "2", "auto": True, "subject": "Merge feat/1-v2: feat: v2",
-                                     "body": "Closes #1\nReviewed-by: teamflow:review-lead", "match": head})
+                                     "body": "Closes #1\nReviewed-by: teamflow review", "match": head})
         self.assertIn("success (APPROVE", self.ok("pr", "view", "2"))
         self.assertIn("auto-merge: on", self.ok("pr", "view", "2"))
 
@@ -1665,9 +1665,9 @@ class ForgejoFlow(unittest.TestCase):
         self.assertIn("tf pr merge 2", out)
         self.assertEqual(self.fj_state()["reviews"][-1]["state"], "COMMENT")  # the author cannot approve its own PR
         self.assertEqual(self.fj_state()["reviews"][-1]["commit_id"], head)
-        self.assertIn("success (APPROVE by teamflow:review-lead)", self.ok("pr", "view", "2"))
+        self.assertIn("success (APPROVE by teamflow review)", self.ok("pr", "view", "2"))
         self.review(head, "REQUEST_CHANGES", "no")
-        self.assertIn("failure (REQUEST_CHANGES by teamflow:review-lead)", self.ok("pr", "view", "2"))
+        self.assertIn("failure (REQUEST_CHANGES by teamflow review)", self.ok("pr", "view", "2"))
         self.assertEqual(len(self.fj_state()["reviews"]), 2)
 
     def test_approving_a_stacked_pr_says_to_merge_its_dependency_first(self):
@@ -1683,7 +1683,7 @@ class ForgejoFlow(unittest.TestCase):
         self.assertEqual(out.splitlines()[-1], "#2: merged")  # after the gate's own lines
         self.assertEqual(self.merge_posts()[0]["body"], {
             "Do": "merge", "head_commit_id": head, "delete_branch_after_merge": True,
-            "MergeTitleField": "Merge feat/1-v2: feat: v2", "MergeMessageField": "Closes #1\nReviewed-by: teamflow:review-lead"})
+            "MergeTitleField": "Merge feat/1-v2: feat: v2", "MergeMessageField": "Closes #1\nReviewed-by: teamflow review"})
         for request in self.fj_state()["requests"]:  # A2: in no request, ever
             self.assertNotIn("merge_when_checks_succeed", json.dumps(request["body"]))
             self.assertNotIn("force_merge", json.dumps(request["body"]))
