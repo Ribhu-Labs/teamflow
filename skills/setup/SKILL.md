@@ -139,7 +139,7 @@ Each check is cheap and catches a different failure:
    `teamflow_auto_approve` is `low` and the batch is all-low, which the
    manager approves and tells you), the implementer works in its own worktree and
    opens the PR with `tf pr create` and returns; the manager then spawns a
-   fresh review-lead, which claims the PR, runs the gate, has five fresh
+   fresh audit-lead, which claims the PR, runs the gate, has five fresh
    specialists review it, records the one verdict and arms or runs the merge
    (workflow skill, Review and merge). This path has not been run live.
 

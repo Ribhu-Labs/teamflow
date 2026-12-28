@@ -18,17 +18,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 HOOK = ROOT / "hooks" / "check-spawn"
 
-REVIEWERS = ["architect", "security", "quality", "docs", "simplicity"]
+AREAS = ["architect", "security", "quality", "docs", "simplicity"]
 ALLOWED = {
-    "manager": ["research-lead", "impl-lead", "review-lead"],
+    "manager": ["research-lead", "impl-lead", "audit-lead"],
     "research-lead": ["researcher"],
     "impl-lead": ["implementer"],
-    "review-lead": [f"{r}-reviewer" for r in REVIEWERS],
+    "audit-lead": [f"{a}-auditor" for a in AREAS],
 }
 # code-reviewer is retired (#258 D3) and so absent from ALLOWED; it must stay denied.
+# So must the six names from before the rename (#470).
 EVERY_TYPE = {t for types in ALLOWED.values() for t in types} | {
-    "manager", "research-lead", "impl-lead", "review-lead", "implementer",
-    "code-reviewer",
+    "manager", "research-lead", "impl-lead", "audit-lead", "implementer",
+    "code-reviewer", "review-lead", *(f"{a}-reviewer" for a in AREAS),
 }
 
 
@@ -76,7 +77,7 @@ class SpawnHook(unittest.TestCase):
                                       f"teamflow:{caller}", f"teamflow:{t}")
 
     def test_named_denials(self):
-        self.assertDenied(spawn("teamflow:review-lead", "teamflow:implementer"))
+        self.assertDenied(spawn("teamflow:audit-lead", "teamflow:implementer"))
         self.assertDenied(spawn("teamflow:implementer", "teamflow:researcher"))
         self.assertDenied(spawn("teamflow:manager", "teamflow:implementer"))
 
@@ -85,12 +86,12 @@ class SpawnHook(unittest.TestCase):
                           "teamflow:implementer")
 
     def test_retired_code_reviewer_is_spawned_by_no_one(self):
-        # #258 D1 (c) and D3: review-lead is reached through the manager, and
+        # #258 D1 (c) and D3: audit-lead is reached through the manager, and
         # code-reviewer is archived, so neither lead spawns them.
-        for caller in ("manager", "impl-lead", "review-lead"):
+        for caller in ("manager", "impl-lead", "audit-lead"):
             with self.subTest(caller=caller):
                 self.assertDenied(spawn(f"teamflow:{caller}", "teamflow:code-reviewer"))
-        self.assertDenied(spawn("teamflow:impl-lead", "teamflow:review-lead"))
+        self.assertDenied(spawn("teamflow:impl-lead", "teamflow:audit-lead"))
 
     def test_missing_or_non_string_subagent_type_is_denied(self):
         self.assertDenied(spawn("teamflow:research-lead"), "teamflow:research-lead")

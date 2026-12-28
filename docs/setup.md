@@ -20,7 +20,7 @@ projects, the manager does not start: `--agent 'teamflow:manager' not found`,
 followed by the agents that are available (observed under `-p`, Claude Code
 2.1.352). `claude plugin list` shows each install's scope and status.
 
-teamflow depends on `ponytail@ponytail` (the simplicity-reviewer's engine) and
+teamflow depends on `ponytail@ponytail` (the simplicity-auditor's engine) and
 `mattpocock-skills@mattpocock`. Installing teamflow installs both from their
 own marketplaces. A copy synced from claude.ai (`ponytail@synced`) does not
 satisfy the dependency; install the marketplace copy.
@@ -77,7 +77,7 @@ is in the workflow skill (`skills/workflow/SKILL.md`, "Issues and PRs: `tf`",
 *Command form*). The reasons and rule syntax were not checked against Claude
 Code's docs. In GitHub mode with the ruleset, `tf pr review --verdict
 APPROVE` now arms auto-merge itself (Forgejo mode arms nothing: the reviewer runs `tf pr merge`), so the reviewer runs no merge command on
-the normal path (decided on #227; the merging actor is now review-lead, whose
+the normal path (decided on #227; the merging actor is now audit-lead, whose
 prompt carries the same steps, read, not run). Auto mode reads the command
 text, not what `tf` runs inside it, and whether it treats `tf pr review`
 differently from `tf pr merge` is untested. If auto mode stops your sessions,
@@ -140,8 +140,8 @@ run live.
 
 **Models.** The agent files name a tier, not a model version (`agents/*.md`,
 frontmatter `model`; checked by `tests/test_agents.py`): the leads
-(research-lead, impl-lead, review-lead) are `opus`, the workers (researcher,
-implementer and the five reviewers) are `sonnet`, and the manager is
+(research-lead, impl-lead, audit-lead) are `opus`, the workers (researcher,
+implementer and the five auditors) are `sonnet`, and the manager is
 `inherit`, so it runs on the session's model. A project that wants exact
 versions pins them in its `.claude/settings.json`. A prompt never chooses a
 spawned agent's model, and `.claude/teamflow.json` has no model key:

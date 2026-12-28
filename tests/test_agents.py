@@ -99,7 +99,7 @@ class RestoreHeadAfterCheckout(unittest.TestCase):
         self.assertEqual(len(files), 6, [f.name for f in files])
         for f in files:
             with self.subTest(agent=f.name):
-                # review-lead restores by name: locally `tf pr merge` detaches its worktree.
+                # audit-lead restores by name: locally `tf pr merge` detaches its worktree.
                 self.assertRegex(f.read_text(), r"`git checkout (-|<that branch>)`")
 
 
@@ -113,11 +113,11 @@ class AgentModels(unittest.TestCase):
 
     EXPECTED = {
         "manager": "inherit",
-        "research-lead": "opus", "impl-lead": "opus", "review-lead": "opus",
+        "research-lead": "opus", "impl-lead": "opus", "audit-lead": "opus",
         "researcher": "sonnet", "implementer": "sonnet",
-        "architect-reviewer": "sonnet", "security-reviewer": "sonnet",
-        "quality-reviewer": "sonnet", "docs-reviewer": "sonnet",
-        "simplicity-reviewer": "sonnet",
+        "architect-auditor": "sonnet", "security-auditor": "sonnet",
+        "quality-auditor": "sonnet", "docs-auditor": "sonnet",
+        "simplicity-auditor": "sonnet",
     }
 
     @staticmethod
@@ -150,6 +150,25 @@ class AgentModels(unittest.TestCase):
     def test_the_model_reader_sees_the_value_and_ignores_other_keys(self):
         fixture = "---\nname: x\nmodel: opus\neffort: high\n---\nmodel: sonnet\n"
         self.assertEqual(field(fixture, "model").strip(), "opus")
+
+
+class AgentListsMatchTheSpawnTable(unittest.TestCase):
+    """`tools:` `Agent(...)` names exactly the types roles.json lets the agent reach (#470).
+
+    For a lead that is its own entry. The manager runs as the main thread, whose list
+    also bounds what its subagents may spawn (62a94a0), so its list holds their entries too.
+    """
+
+    def test_every_agent_list_equals_what_roles_json_lets_it_reach(self):
+        roles = json.loads((ROOT / "roles.json").read_text())
+
+        def reach(role):
+            return {t for r in roles.get(role, []) for t in {r} | reach(r)}
+
+        for f in sorted(AGENTS.glob("*.md")):
+            with self.subTest(agent=f.name):
+                listed = re.findall(r"teamflow:([\w-]+)", field(f.read_text(), "tools"))
+                self.assertEqual(sorted(listed), sorted(reach(f.stem)))
 
 
 class QuotingCheck(unittest.TestCase):

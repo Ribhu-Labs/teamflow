@@ -22,20 +22,20 @@ One session: `claude --agent teamflow:manager`, which spawns the three
 leads. A lead can run alone (`claude --agent teamflow:<lead>`) and then
 reports to the human. A lone impl-lead has no manager to hand its PRs to
 review: it opens them, reports them as open and unreviewed, and stops. The
-human starts a review (a lone review-lead in per-PR mode, or the manager).
+human starts a review (a lone audit-lead in per-PR mode, or the manager).
 
 | Agent | Spawns | Job |
 |---|---|---|
-| manager | the three leads | Routes goals, runs every handoff (including each PR's rounds between impl-lead and review-lead), counts each PR's rounds, governs the optional review-implement loop |
+| manager | the three leads | Routes goals, runs every handoff (including each PR's rounds between impl-lead and audit-lead), counts each PR's rounds, governs the optional review-implement loop |
 | research-lead | `researcher` | Decomposes goals into Issues; implements nothing |
 | impl-lead | `implementer` | One worktree and PR per non-overlapping unit; implements and reworks, never reviews |
-| review-lead | five specialist reviewers | Reviews each PR before it merges (per-PR mode): claims it, checks the gate, records the one verdict, arms or runs the merge. On the human's request, diff-reviews merged PRs and files follow-up Issues (diff-review mode) |
+| audit-lead | five specialist auditors | Reviews each PR before it merges (per-PR mode): claims it, checks the gate, records the one verdict, arms or runs the merge. On the human's request, diff-reviews merged PRs and files follow-up Issues (diff-review mode) |
 
 The review team takes part in each PR before it merges, so a merge is never
 the author's say-so. `teamflow:code-reviewer` is no longer part of the
 pipeline (archived, not deleted; #258 D3). The checks it made are the review
 team's now: the gate, the Issue's acceptance criteria, test integrity,
-red/green, commits and checker changes. review-lead is accountable that each
+red/green, commits and checker changes. audit-lead is accountable that each
 is covered before it records a verdict.
 
 **Spawn depth.** Every handoff runs through the manager (#258 D1), so no lead
@@ -113,14 +113,14 @@ needed), so no rule here depends on it.
   1. impl-lead opens a PR (`tf pr create`) and returns a *PR-ready report*
      to the manager: for each PR open and ready, its number, branch and the
      Issues it closes. impl-lead does not claim, review or merge.
-  2. The manager spawns a fresh review-lead for each PR with "per-PR mode.
+  2. The manager spawns a fresh audit-lead for each PR with "per-PR mode.
      PR #<N>, branch <branch>, Issue #<issue or none>." and nothing more. A
      *round* is one such spawn. When `tf pr view <N>` shows
-     `merge state: behind` before the spawn, the manager spawns no review-lead
+     `merge state: behind` before the spawn, the manager spawns no audit-lead
      and counts no round, but resumes impl-lead with that reading, so its
      implementer merges the base into the branch (never rebase or force-push),
      and waits for the new PR-ready report; any other value, or no such line
-     (local mode), starts the round. review-lead's report to the manager: the
+     (local mode), starts the round. audit-lead's report to the manager: the
      verdict and the head SHA it applies to, the merge state (merged,
      queued, or unmerged and why), the blocking findings (in the PR's
      verdict comment), how many non-blocking findings the comment holds, and
@@ -128,11 +128,11 @@ needed), so no rule here depends on it.
   3. After every round, whatever the outcome, the manager resumes impl-lead
      (by agent ID; leads are resumable only in the same process, so a
      restarted run stops and asks) with the PR number, the verdict and
-     review-lead's report, so impl-lead knows each merge and can start units
+     audit-lead's report, so impl-lead knows each merge and can start units
      that depend on it, the release unit, and its final report. On
      `REQUEST_CHANGES` impl-lead has its implementer fix every `blocker` and
      `major` (Review and merge, *Rework*) and returns a new PR-ready report;
-     the manager spawns a fresh review-lead for the next round. On `APPROVE`
+     the manager spawns a fresh audit-lead for the next round. On `APPROVE`
      and merged the PR is done. On an unmerged or escalated PR impl-lead
      records that for its final report.
   4. The manager counts rounds per PR and escalates to the human when a
@@ -143,7 +143,7 @@ needed), so no rule here depends on it.
      gives its *final report*: PR URLs, the Issues each closes, each PR's
      final verdict and round count, how many non-blocking findings each PR's
      comment holds (not worked on), the numbers of Issues filed for
-     problems outside a PR's diff (from review-lead's reports, which the
+     problems outside a PR's diff (from audit-lead's reports, which the
      manager passes along with each resume), and the release line.
   The cost of routing through the manager is accepted for now (#258 D1). A
   note-passing agent or a state file read by both leads were considered and
@@ -207,10 +207,10 @@ needed), so no rule here depends on it.
     Agents never run the update: it changes the human's install.
 - **Post-merge review (optional).** Off by default, with no config key (#258
   D6): it runs only when the human asks, through the route "Review what we
-  just built". The manager then spawns review-lead with "diff-review mode.
+  just built". The manager then spawns audit-lead with "diff-review mode.
   Review PRs: [list]. File new Issues for anything that needs fixing." It
   is a second look at merged code, not the merge gate.
-- **Review → Implementation (loop, post-merge review only).** review-lead's
+- **Review → Implementation (loop, post-merge review only).** audit-lead's
   final report to the manager: the numbers of the new Issues, highest
   severity, tracking Issue number, and whether prior-cycle Issues remain
   unfixed. Manager runs the loop check; if continuing, the next iteration
@@ -369,15 +369,15 @@ a directory. Configuration is still read from the main worktree. A spawned
 review agent with `isolation: worktree` was observed to start in its own
 worktree, so its `tf` commands need no `-C` (review-lead's `tf pr checkout`
 without `-C` ran in its agent worktree and `git rev-parse HEAD` matched the
-pinned SHA), not tested on purpose. Not checked: whether a lone session
-(`claude --agent teamflow:review-lead`) starts in a worktree, and whether
+pinned SHA; review-lead is now `audit-lead`), not tested on purpose. Not checked: whether a lone session
+(`claude --agent teamflow:audit-lead`) starts in a worktree, and whether
 every Bash call of such a spawn starts there or only the first.
 
 | | `local` (default) | `github` (adopted) | `forgejo` (adopted) |
 |---|---|---|---|
 | Issues and PRs | Records in the git common dir, shared by all worktrees, never committed | GitHub Issues and PRs | Forgejo Issues and PRs over the REST API, at `forgejo_url`, with the token in `TF_FORGEJO_TOKEN` (never a file); there is no CLI |
 | One review per PR round | `tf pr claim`: a lock | `tf pr claim`: a pending `teamflow/code-review` status on the head | `tf pr claim`: a pending `teamflow/code-review` commit status on the head (refused if the latest is already pending) |
-| Gate at review | review-lead runs `scripts/gate.sh` (`tf pr gate`) | CI's required checks on the head, and the `gate` check whichever checks are required (`tf pr gate`); no second local run | CI's commit statuses on the head, read by `tf pr gate`: the base branch protection's required contexts, and the `gate / gate (pull_request)` status whichever are required (a missing one is exit 2 after the wait); no second local run |
+| Gate at review | audit-lead runs `scripts/gate.sh` (`tf pr gate`) | CI's required checks on the head, and the `gate` check whichever checks are required (`tf pr gate`); no second local run | CI's commit statuses on the head, read by `tf pr gate`: the base branch protection's required contexts, and the `gate / gate (pull_request)` status whichever are required (a missing one is exit 2 after the wait); no second local run |
 | Verdict | Recorded against the reviewed head SHA | A PR comment plus a `teamflow/code-review` status on that SHA | A COMMENT review (`bin/tf` says the PR's author cannot approve its own PR and every agent shares one login; that refusal was not observed) plus a `teamflow/code-review` status on that SHA |
 | Merge | `tf pr merge` merges into the base branch; nothing is pushed | With a ruleset requiring both `gate` and `teamflow/code-review`, `tf pr review --verdict APPROVE` enables auto-merge, pinned to the reviewed head, and GitHub merges once required checks pass (at once if the PR is already clean); `tf pr merge` is only the fallback. Without one (no ruleset, one lacking either context, or one `tf` cannot read), `tf pr review` arms nothing, and `tf pr merge` checks the CI `gate` check and the verdict itself, then merges, waiting for pending CI like `tf pr gate`. Every GitHub `tf pr merge` can block up to `TF_GATE_WAIT`, so it needs the long Bash timeout | `tf pr review` arms nothing. `tf pr merge` waits for CI like `tf pr gate` (up to `TF_GATE_WAIT`: long Bash timeout), checks the verdict, then merges at once, pinned to the reviewed head, and never queues an auto-merge. Branch protection, where `tf setup` created it, makes the server enforce the gate and the verdict; without it `tf` checks them itself |
 | Stacked PR after its dependency merges | `tf` retargets it to the base branch | GitHub retargets it, because adoption deletes merged branches (`delete_branch_on_merge`; that cause is read, not confirmed: the spike #226 run on a scratch repository saw one retarget, scratch PR #6 reading `exp/s -> main`, and did not read whether the merged branch was deleted, `docs/release.md`); without that it stays on the old base | The server retargets it when the merged branch is deleted: `tf pr merge` asks for that deletion and warns if a child PR still targets the merged branch (read in `bin/tf`; observed: the server deleted the merged branch on the scratch repository; not observed: a stacked PR being retargeted) |
@@ -481,11 +481,11 @@ Only the manager and the leads run `tf issue edit`; other agents report a
 label change to their lead instead.
 
 **Tracking Issues** are the reports a lead opens at the end of a pass
-(research-lead: its Issue list; review-lead: a post-merge review cycle, never a
+(research-lead: its Issue list; audit-lead: a post-merge review cycle, never a
 per-PR round). They carry no
 `severity:`, `area:` or `type:` label: a report, not work.
 - The lead reports the tracking Issue's number and the numbers of the Issues
-  it filed (review-lead: the net new ones), never a URL: `tf issue create`
+  it filed (audit-lead: the net new ones), never a URL: `tf issue create`
   prints a URL on GitHub (and on Forgejo, where it prints the server's `html_url` if the answer has one) and `#N` locally, and the number is its trailing
   digits. The lead does not close it.
 - The manager runs `tf issue view <n>` first. Only if that Issue has none of
@@ -540,10 +540,10 @@ findings and a green gate.
 every finding of diff-review mode. Severity: high / medium / low /
 needs-discussion, grounded in a documented convention or a clear correctness
 defect; location; finding / task; convention violated (the specific rule, or
-needs-discussion). In per-PR mode review-lead files these Issues once, after
+needs-discussion). In per-PR mode audit-lead files these Issues once, after
 merging the specialists' duplicates. The duplicate rule below applies across
 rounds and across concurrent PRs: if an open Issue has the same file:line and
-defect type, review-lead comments on it instead of filing again.
+defect type, audit-lead comments on it instead of filing again.
 
 In diff-review mode a finding is **new** if no prior cycle filed it, or a
 prior Issue was closed without fixing the root cause. A finding is a
@@ -614,24 +614,24 @@ current head, because the body's `Closes` lines decide what the merge closes.
 ## Review and merge
 Every PR is reviewed by the review team before it merges, in rounds. The
 rules below are the one statement; the agent prompts point here.
-- **Who:** one fresh review-lead per round, spawned by the manager with only
-  the PR number, branch and Issue (Handoffs, the PR loop). review-lead alone
+- **Who:** one fresh audit-lead per round, spawned by the manager with only
+  the PR number, branch and Issue (Handoffs, the PR loop). audit-lead alone
   claims, checks the gate, spawns the specialists, records the verdict and
   arms or runs the merge. It is the only actor that arms or runs a merge
   (#258 D2): the five specialists never run `tf pr claim`, `release`,
   `review` or `merge`, and impl-lead and the implementer never do. `tf pr
   create` arms nothing (no auto-merge code in it, read in `bin/tf`).
-- **Claim.** review-lead runs `tf pr claim <N>` first, once per round, before
+- **Claim.** audit-lead runs `tf pr claim <N>` first, once per round, before
   any specialist starts, and spawns nothing if it refuses (it reports that).
   On a remote forge a claim overwrites an existing `teamflow/code-review` status of
   the head with `pending` unless it is already `pending` (read in `bin/tf`, `pr_claim`),
-  so a second claim in a round would erase a recorded verdict. review-lead pins the round to
+  so a second claim in a round would erase a recorded verdict. audit-lead pins the round to
   the full SHA on the `head:` line of `tf pr view <N>`, read right after the
   claim (the claim's own output does not give it: locally none, on GitHub and Forgejo 12
   characters, read in `bin/tf`; `tf pr review --sha` needs the full one).
   `tf pr release <N>` once the verdict
-  lands; if review-lead dies without one, the manager releases the claim.
-- **Gate.** review-lead runs `tf pr checkout <N>` in its own worktree (locally
+  lands; if audit-lead dies without one, the manager releases the claim.
+- **Gate.** audit-lead runs `tf pr checkout <N>` in its own worktree (locally
   `tf pr gate` refuses a worktree not at the head), then `tf pr gate <N>`,
   after the claim and before the specialists, with the long Bash timeout (exit codes: Issues and PRs,
   `tf`). Exit 1 (red) is a `blocker`; the round continues, to give the
@@ -640,14 +640,14 @@ rules below are the one statement; the agent prompts point here.
   recorded.
 - **Specialists.** Five fresh specialists every round, in parallel, each
   prompted with only the PR number, branch, Issue and the head SHA
-  review-lead pinned from `tf pr view <N>` (#258 D7, D11; the SHA is a pin,
+  audit-lead pinned from `tf pr view <N>` (#258 D7, D11; the SHA is a pin,
   not a briefing). No prior-round finding, risk, changed-file list or
   conventions briefing is passed: naming risks or suggesting what to check
   undermines independence. Each checks the PR's head out with
   `tf pr checkout <N>` in its own worktree, confirms `git rev-parse HEAD`
-  equals the pinned SHA (else it stops and says so), and reports its findings, graded as in Review findings, to review-lead.
+  equals the pinned SHA (else it stops and says so), and reports its findings, graded as in Review findings, to audit-lead.
   Specialists review against the Issue and these rules.
-- **Restore HEAD (the one statement; review-lead and the five specialist
+- **Restore HEAD (the one statement; audit-lead and the five specialist
   prompts point here).** `tf pr checkout` detaches HEAD at the PR head, a
   commit the worktree's start commit lacks. Claude Code removes an isolated
   subagent's worktree when it ends clean with no commits beyond that start
@@ -655,10 +655,10 @@ rules below are the one statement; the agent prompts point here.
   a scratch experiment under `-p` in #371 saw a worktree whose HEAD was back
   on its branch removed and one left at the PR head kept; not observed in
   auto mode). So every agent that ran `tf pr checkout` successfully runs
-  `git checkout -` (below: review-lead by name) as one plain Bash call, then `git branch --show-current`,
+  `git checkout -` (below: audit-lead by name) as one plain Bash call, then `git branch --show-current`,
   as its last command before its final report, on every path that ends after
   the checkout (a STOP included: a head mismatch, a gate exit 2 or 3, a
-  refused claim). review-lead runs it after the last `tf` command that needs
+  refused claim). audit-lead runs it after the last `tf` command that needs
   the PR head (`tf pr gate`, `tf pr merge`, the *Queued merge* steps) and
   after `rm -f .env`, and restores by name, not with `git checkout -`: it
   records `git branch --show-current` before `tf pr checkout`, because
@@ -667,12 +667,12 @@ rules below are the one statement; the agent prompts point here.
   repo), so `git checkout -` would land detached at the PR tip. The five
   specialists never merge and use `git checkout -`. If the checkout fails or
   `git branch --show-current` afterwards does not print a `worktree-agent-`
-  name (review-lead: the recorded one), the agent says so in its final report and
+  name (audit-lead: the recorded one), the agent says so in its final report and
   does nothing else: no `--force`, no `git worktree` command, no branch
   deletion. If the isolation guard refuses the checkout, it reports the
   refusal and stops, and never reshapes the step to get past it.
 - **Verdict: exactly one `tf pr review` per head per round**, made by
-  review-lead after all five specialists have reported, recorded against the
+  audit-lead after all five specialists have reported, recorded against the
   full head SHA it pinned after the claim (`tf` refuses a head that moved). The
   first `APPROVE` on a ruleset repository arms auto-merge and the last
   status per head wins, so a second call, or a call by a specialist, could
@@ -682,7 +682,7 @@ rules below are the one statement; the agent prompts point here.
   result, each finding with its grade and the specialist that raised it (every
   one for a merged duplicate), and what was checked and how.
   Every round is a full re-review, never a spot-check of the fixes.
-- **Merge** (only on `APPROVE`, only review-lead). On `REQUEST_CHANGES`
+- **Merge** (only on `APPROVE`, only audit-lead). On `REQUEST_CHANGES`
   nothing is armed or merged. After `APPROVE`, the output and exit code of
   `tf pr review` say what is left: locally, run `tf pr merge <N>`; on GitHub
   with the ruleset the review armed auto-merge, so run no merge command; with
@@ -696,27 +696,27 @@ rules below are the one statement; the agent prompts point here.
 - **A verdict is for one commit.** A push after an approval needs a new
   round; `tf` refuses to merge a head nobody approved.
 - **Stacked PRs** are reviewed in dependency order: the manager hands a
-  stacked PR to review-lead only once it targets the base branch. A
+  stacked PR to audit-lead only once it targets the base branch. A
   dependency that is escalated or stays unmerged (see *Queued merge*) leaves
   its stacked PR unreviewed; it is escalated too.
 - **Queued merge** (GitHub with the ruleset only, armed by `tf pr review` or by
   the fallback `tf pr merge`; locally and on Forgejo `tf pr merge` merges at
   once, and Forgejo's never queues, so there is nothing to drive: see
   *Forgejo `behind`* below). A queued
-  auto-merge has no event source, so review-lead, the actor that armed it,
+  auto-merge has no event source, so audit-lead, the actor that armed it,
   drives it right after each `APPROVE` that leaves one, for every PR,
   stacked dependencies included. No human is involved and nobody polls.
   1. Run `tf pr gate <N>` once, with the long Bash timeout. When it returns
      is described in the exit-code paragraph of "Issues and PRs: `tf`".
      Exit 0: go to 2. Exit 1 (red), 2 (no `gate` check) or 3 (CI pending or
-     unreadable after the wait): the PR *stays unmerged*. review-lead
+     unreadable after the wait): the PR *stays unmerged*. audit-lead
      reports that to the manager with the output, and `tf pr view` and step
      2 do not run.
   2. Run `tf pr view <N>`. `state: merged`: done, ignoring `merge state:`.
      Otherwise (open) read its `merge state:` line (GitHub's
      `mergeStateStatus`, lowercased).
      - `behind`: the base moved on and the ruleset holds the merge.
-       review-lead reports it; the manager resumes impl-lead, whose
+       audit-lead reports it; the manager resumes impl-lead, whose
        implementer merges the base into its branch (never rebase or
        force-push), and runs a new round. That round's `APPROVE` arms
        auto-merge again, so this procedure runs again for it, including one
@@ -728,7 +728,7 @@ rules below are the one statement; the agent prompts point here.
        is in `docs/release.md` (spike #226).
      - Any other value: run `tf pr view <N>` once more, without waiting,
        because GitHub can merge a moment after the checks finish. Merged:
-       done. Still open: the PR *stays unmerged*. review-lead reports that
+       done. Still open: the PR *stays unmerged*. audit-lead reports that
        to the manager, which escalates, and does not wait a second time. The
        escalation may be spurious, because the merge delay was not measured.
   Observed GitHub `merge state:` values (a reviewer ran `tf pr view` against real
@@ -742,7 +742,7 @@ rules below are the one statement; the agent prompts point here.
   `merge state:`.
 - **Forgejo `behind`.** `tf pr merge` on Forgejo refuses (exit 3) a PR whose
   base moved on; its message says the implementer must merge the base into the
-  branch. Handled like step 2's `behind`: review-lead reports it, the PR stays
+  branch. Handled like step 2's `behind`: audit-lead reports it, the PR stays
   unmerged, and `tf pr view <N>` shows `merge state: behind` (Forgejo mode reads
   it from the compare route). The manager resumes impl-lead, whose implementer
   merges the base into its branch (never rebase or force-push) and pushes, and
@@ -752,7 +752,7 @@ rules below are the one statement; the agent prompts point here.
   `behind` (PR #363, "Not verified").
 - **Rework:** on `REQUEST_CHANGES` the implementer fixes every `blocker` and
   `major` on the same branch, re-runs the gate, and on a remote forge pushes
-  the fix; a fresh round then re-reviews everything with a fresh review-lead and
+  the fix; a fresh round then re-reviews everything with a fresh audit-lead and
   five fresh specialists. A suggested fix is an argument, not a tested patch.
 - **Escalate to the human** when a finding is re-argued without new
   evidence, when the dispute is about what the Issue requires, or at five

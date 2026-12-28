@@ -6,11 +6,11 @@ One session, started from the repository root:
 claude --agent teamflow:manager     # then state your goal
 ```
 
-The manager spawns research-lead, impl-lead and review-lead as subagents, and
-research-lead and impl-lead spawn their workers; review-lead spawns the five
+The manager spawns research-lead, impl-lead and audit-lead as subagents, and
+research-lead and impl-lead spawn their workers; audit-lead spawns the five
 specialists. Every handoff runs through the manager, including each PR's
 review rounds: impl-lead opens a PR and returns, the manager spawns a fresh
-review-lead for it, and the manager resumes impl-lead with the verdict.
+audit-lead for it, and the manager resumes impl-lead with the verdict.
 A PR is reviewed and merged before the batch is reported; a
 post-merge review (the manager's route "Review what we just built") runs only
 if you ask. A lead can still be started alone, for example
@@ -35,16 +35,16 @@ flowchart TD
     Exec["fresh impl-lead executes the plan: implementers, one worktree each, open PRs"] --> Round
 
     subgraph prloop ["PR loop, one per PR"]
-        Round["fresh review-lead per round: claim, gate, five specialist reviewers, one verdict"] --> Verdict{"verdict"}
+        Round["fresh audit-lead per round: claim, gate, five specialist auditors, one verdict"] --> Verdict{"verdict"}
         Verdict -->|"REQUEST_CHANGES"| Rework["impl-lead's implementer reworks"]
         Rework --> Round
-        Verdict -->|"APPROVE"| Merge["review-lead arms or runs the merge"]
+        Verdict -->|"APPROVE"| Merge["audit-lead arms or runs the merge"]
     end
 
     Verdict -.->|"fifth round without a merge, or a dispute"| Human["escalate to the human"]
 
-    MR["merge-review, outside the PR loop: review-lead, per-PR mode, claim, gate, five specialist reviewers, one verdict"] --> MRV{"verdict"}
-    MRV -->|"APPROVE: review-lead arms or runs the merge; no release step, no loop check"| Done
+    MR["merge-review, outside the PR loop: audit-lead, per-PR mode, claim, gate, five specialist auditors, one verdict"] --> MRV{"verdict"}
+    MRV -->|"APPROVE: audit-lead arms or runs the merge; no release step, no loop check"| Done
     MRV -.->|"REQUEST_CHANGES: manager relays it to the human"| Author["the author reworks and pushes"]
     Author --> MR
     Merge --> Rel{"shipped path changed?"}
@@ -53,7 +53,7 @@ flowchart TD
     Release --> Next{"post-merge review asked for?"}
     Next -.->|"yes (optional)"| Post
     Next -->|"no"| Done["Done: manager reports to the human"]
-    Post["review-lead, diff-review mode: files new Issues"] --> Loop{"manager's loop check"}
+    Post["audit-lead, diff-review mode: files new Issues"] --> Loop{"manager's loop check"}
     Loop -->|"continue: next iteration plans exactly the new Issues"| Plan
     Loop -->|"no new Issues, or the loop stops"| Done
 ```
@@ -67,7 +67,7 @@ checkout of this branch (details under Headless). Observed: the plugin loads
 from the checkout; with `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1` the manager
 stops at startup, names the variable and spawns nothing; the spawn hook
 allows manager to impl-lead and impl-lead to implementer, and denies
-review-lead to implementer. One interactive run, with the human at the
+review-lead (now `audit-lead`) to implementer. One interactive run, with the human at the
 terminal in auto permission mode (Claude Code 2.1.308, a checkout at
 a554110), went from goal to a merged PR: the manager had a plan-only
 impl-lead return the plan and asked; after "yes, approved" it spawned a fresh
@@ -83,7 +83,7 @@ when the worker finished. That timing comes from hook events and is observed
 for one run only; later sessions had leads that handed back before their
 workers had reported (#319), so it is not evidence the wait always holds. **Not run:** the subagent panel, the update path,
 `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS`, a restart, a per-PR round with the
-review team (review-lead and its five specialists, as merged on `main`; only
+review team (audit-lead and its five specialists, as merged on `main`; only
 the old code-reviewer path above ran), a post-merge review and its loop, a
 three-layer spawn chain (the design needs none), and a headless run to a
 merged PR (see Headless). The spawn hook's table was read in
