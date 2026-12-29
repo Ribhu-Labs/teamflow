@@ -201,7 +201,10 @@ the one verdict and arms or runs the merge, in a round the manager starts
 2. **After every round** the manager resumes you with the PR number, the
    verdict and audit-lead's report (verdict and head SHA, the merge state,
    the blocking findings, the count of non-blocking ones, the Issues filed
-   outside the diff). Check the merge yourself with `tf pr view <N>`; never
+   outside the diff). A round that ended without a verdict and that the manager
+   retries (workflow rules, Review and merge, *No verdict*) brings no resume of
+   its own: one resume after the retry carries both outcomes. Act on the
+   retry's, and count both rounds. Check the merge yourself with `tf pr view <N>`; never
    report a merge or a verdict the report does not show.
    - `APPROVE` and `state: merged`: the PR is done. Remove its worktree. If
      other PRs now qualify, or every PR has merged, continue with step 1 for
@@ -221,7 +224,7 @@ the one verdict and arms or runs the merge, in a round the manager starts
      branch (never rebase or force-push), then return a new PR-ready report;
      an earlier verdict was for the old head.
    - Unmerged for another reason (the report says why, for example the gate
-     or the queued merge): record the PR as escalated for your final report,
+     or the queued merge), or a last round without a verdict: record the PR as escalated for your final report,
      and its stacked dependents with it.
    After the resume is handled, return a PR-ready report if a PR is newly
    ready (a rework, a `behind` merge, a stacked PR now on the base branch).

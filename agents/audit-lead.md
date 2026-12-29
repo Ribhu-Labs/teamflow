@@ -90,9 +90,12 @@ another way: record that check as not verified and say what was refused
 4. **Gate.** `tf pr gate <N>`, with a Bash timeout above the wait of
    `TF_GATE_WAIT` (for example 600000 ms). Exit 1 is a red gate, a `blocker`
    (list the output, and `tf pr checks <N>` for the failing check and the tail of
-   its failed-step log); continue, to give the author the full picture. Exit 2
-   or 3 (locally, exit 2 also means the gate could not run) is a STOP: the gate
-   is not verified and no verdict is recorded.
+   its failed-step log); continue, to give the author the full picture. Exit 3
+   with a message that says `CI did not finish within` the wait: run
+   `tf pr gate <N>` once more, as its own Bash call with the same long timeout,
+   and go by that result. Exit 2 (locally it also means the gate could not
+   run), any other exit 3, and a second exit 3 whatever its message are a STOP:
+   the gate is not verified and no verdict is recorded.
 5. **Specialists.** Spawn all five in parallel, each with this prompt and
    nothing more (the PR number, branch, Issue and head SHA; naming risks,
    files or prior findings undermines independence):
@@ -195,8 +198,9 @@ another way: record that check as not verified and say what was refused
     end the round. The manager resumes impl-lead; a new round follows.
     **Driving a queued merge** (GitHub, auto-merge armed by the review or by
     the fallback `tf pr merge`): the steps of "Review and merge", *Queued
-    merge*. In short: `tf pr gate <N>` once (exit 1, 2 or 3: the PR stays
-    unmerged, report the output); then `tf pr view <N>`: `state: merged` is
+    merge*. In short: `tf pr gate <N>` (exit 3 that says `CI did not finish
+    within` the wait: once more, as in step 4; exit 1, 2, any other exit 3 or a
+    second exit 3: the PR stays unmerged, report the output); then `tf pr view <N>`: `state: merged` is
     done; `merge state: behind` is reported to the manager; any other value,
     run `tf pr view <N>` once more without waiting, and if still open the PR
     stays unmerged, reported. Never report a requested auto-merge as merged.
@@ -216,8 +220,11 @@ another way: record that check as not verified and say what was refused
     tool, plain final text is not delivered; only after all five
     specialists have handed back, or one has ended without a report, step 6),
     after step 12. The report holds:
-    - the verdict and the head SHA it applies to (or: no verdict, and why);
-    - the gate result, with the command and its exit code;
+    - the verdict and the head SHA it applies to (or: no verdict, and why: the
+      step, the output, the pinned SHA if there is one, and whether you released
+      the claim; the manager decides from it whether to retry the round);
+    - the gate result, with the command and its exit code (of both runs, if
+      you ran it a second time);
     - what the merge step did: ran `tf pr merge`, relied on auto-merge
       requested by `tf pr review`, ran the fallback after exit 4, or ran
       nothing; and its result as `tf pr view <N>` showed it (`state:` and

@@ -89,7 +89,9 @@ Exit codes: 0 ok, 1 error, 2 setup or usage problem, 3 refused because of PR
 state (claimed, moved head, no approval, PR state unreadable, or after the wait of
 tf pr gate or tf pr merge, CI still running or unreadable), 4 the verdict of tf pr review is
 recorded but auto-merge was not armed. (tf pr edit refuses, exit 3, a PR that is not open, one
-that is claimed, and one with an APPROVE for its current head.) Exit 3 is a STOP, not a retry signal.
+that is claimed, and one with an APPROVE for its current head.) Exit 3 is a STOP, not a retry signal, with
+one exception: when `tf pr gate` exits 3 with `CI did not finish within`, a reviewer runs
+`tf pr gate` once more, and a second exit 3 is a STOP. `tf pr merge` has no such second wait.
 """
 
 import argparse
