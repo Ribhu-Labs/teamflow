@@ -56,6 +56,13 @@ stops and asks.
    open. Read each with `tf issue view <n>`. If it names none, ask which
    Issues to plan before going on: in plan-only mode return that question as
    your final message; started alone, ask the human here.
+   Only if your brief says `Backlog run` (workflow rules, *Backlog run*): on a
+   remote forge first run `git pull --ff-only` in the main worktree, because the
+   batch before merged there. If it fails, report it under `Environment problems`
+   and plan on `main` as it is. Leave out of the table each Issue that is not
+   implementable now, for one of the reasons those rules give, and list it below
+   the table as `Not implementable now: #<n>, <reason>`. If none is left to plan,
+   return only that list.
 2. For each Issue, identify which files it requires changing.
 3. Group Issues that touch the same files into a single unit of work.
 4. For Issues where one logically depends on another, mark the dependency.
@@ -84,9 +91,10 @@ stops and asks.
    plan table as your final message and spawn nothing.` (a research batch),
    `Plan only. Begin planning pass on Issues #a, #b, ... (plan exactly
    these). Return the plan table as your final message and spawn nothing.`
-   (any other batch), or `Plan approved. Execute exactly this plan:`
-   followed by the table. Step 7's order rule applies to both Plan only
-   forms. The classification for auto-approval is the manager's check, not
+   (any other batch), the first of these with `Backlog run.` after `Plan only.`
+   (a batch of a backlog run), or `Plan approved. Execute exactly this plan:`
+   followed by the table. Step 7's order rule applies to every Plan only
+   form. The classification for auto-approval is the manager's check, not
    yours (workflow rules, Handoffs, Research → Implementation, Auto-approval).
 
 ## Worktree setup (after plan is approved)

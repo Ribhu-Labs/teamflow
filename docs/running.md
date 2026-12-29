@@ -60,7 +60,31 @@ flowchart TD
 
 The diagram is drawn from `skills/workflow/SKILL.md` and `agents/manager.md`;
 where the two differ, the workflow rules win. Per-PR review and the optional
-loop are read in those rules, not run live (see **What was run**, below).
+loop are read in those rules, not run live (see **What was run**, below). The
+diagram leaves out the backlog run.
+
+**Clear the backlog.** Give the manager that goal ("clear the backlog") and it
+works through the open Issues without being given their numbers. The rules are in
+`skills/workflow/SKILL.md`, *Backlog run*, and the steps in `agents/manager.md`.
+**This route has not been run**; what follows is read in those files.
+
+- **What it takes.** At the start it lists the open Issues with exactly one
+  `severity:` label, no `needs-discussion` and no open PR that closes them. An
+  Issue with other labels but no severity gets one from a research team first. An
+  Issue with no labels at all is skipped and listed for you: on a public
+  repository anyone can open one.
+- **How it goes.** Batches of up to four Issues, dependencies first, then by
+  severity, then oldest first. Each batch is planned, reviewed, merged and
+  released like any other, and each Issue is attempted once. An Issue that cannot
+  be implemented now gets a comment with the reason.
+- **What it still asks.** Plan approval follows `teamflow_auto_approve`
+  ([setup.md](setup.md), "Plan approval"). At the default `low`, a batch with a
+  higher severity or a sensitive file waits for you.
+- **When it ends.** When each listed Issue has an outcome, with one report. That
+  is not an empty backlog: undecided Issues stay open, and problems that reviews
+  file on the way wait for the next run. The plugin update stays yours too.
+- **Not known.** How many batches fit in one session (the manager's prompt sets
+  `maxTurns: 200`).
 
 **What was run.** On 2026-11-03, Claude Code 2.1.308, `claude -p` from a
 checkout of this branch (details under Headless). Observed: the plugin loads
@@ -85,8 +109,8 @@ workers had reported (#319), so it is not evidence the wait always holds. **Not 
 `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS`, a restart, a per-PR round with the
 review team (audit-lead and its five specialists, as merged on `main`; only
 the old code-reviewer path above ran), a post-merge review and its loop, a
-three-layer spawn chain (the design needs none), and a headless run to a
-merged PR (see Headless). The spawn hook's table was read in
+backlog run, a three-layer spawn chain (the design needs none), and a headless
+run to a merged PR (see Headless). The spawn hook's table was read in
 `hooks/check-spawn` for the new layout; the observed hook allows above are
 from before it.
 

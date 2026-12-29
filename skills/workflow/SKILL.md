@@ -53,6 +53,7 @@ needed), so no rule here depends on it.
 | Specific Issue number(s), "fix #N" | Implementation; each PR then goes through per-PR review before it merges |
 | "Review what we just built" | Review, diff-review mode (post-merge, optional: only on the human's request) |
 | A PR the implementation team did not open | Review, per-PR mode, as merge-review (outside the loop) |
+| "Clear the backlog" | Implementation, batch after batch, on the open Issues that can be worked on (*Backlog run*) |
 
 ## Handoffs
 
@@ -65,8 +66,9 @@ needed), so no rule here depends on it.
   other batch (the numbers the human gave, or a loop iteration's new Issues)
   it lists them in the order given and leaves the clause out: "Plan only.
   Begin planning pass on Issues #a, #b, ... (plan exactly these). Return the
-  plan table as your final message and spawn nothing." After approval it
-  spawns a fresh impl-lead with "Plan approved. Execute exactly this plan:"
+  plan table as your final message and spawn nothing." A backlog run has its
+  own brief (*Backlog run*, *Batches*). After approval it spawns a fresh
+  impl-lead with "Plan approved. Execute exactly this plan:"
   plus the table verbatim. Before any planning brief, a batch with an Issue
   that has no `severity:` label goes through a severity pass (Issues, *Missing
   severity*).
@@ -246,7 +248,59 @@ needed), so no rule here depends on it.
   not new Issues of this loop: they wait in the backlog.
 - **Review → Done.** No post-merge review was requested, or it filed zero new
   Issues, or the loop check ends the loop: the manager reports final state
-  to the human.
+  to the human. A backlog run first takes its next batch (*Backlog run*).
+
+## Backlog run
+The route for the goal "clear the backlog" (the human's decisions on #499). The
+one statement of its rules: the agent prompts point here. It is a goal the
+human gives, with no config key. The manager lists the open Issues that can be
+worked on, works them batch after batch, attempts each once, and reports. In
+each batch the plan check, per-PR review, the gate and the release rule apply as
+everywhere: a plan that `teamflow_auto_approve` does not cover waits for the
+human. Not verified: any of this route in a running session.
+- *Snapshot.* The list of Issues is made once, at the start; an Issue filed
+  later waits for the next run. The manager takes the numbers from `tf issue
+  list` (on GitHub at most 200, read in `bin/tf`) and reads each Issue with `tf
+  issue view <n>`, its labels from the `labels:` line above the first blank line:
+  a title can shift the columns of the list (#461). Selected is an Issue that is
+  open, carries exactly one `severity:` label and no `needs-discussion`, is not a
+  recorded tracking Issue, and that no open PR closes (the `Closes` lines in `tf
+  pr view <N>` of each open PR). The others are counted by reason.
+- *Missing severity.* If Issues have some label but no severity, and nothing
+  else keeps them out, they go through one severity pass (Issues, *Missing
+  severity*) before the selection. An Issue with **no labels at all** never does:
+  it is skipped and listed for the human by number and title. On a public
+  repository anyone can open an Issue, and on GitHub only people with access can
+  label it, so a label shows that someone with access has handled it. Not tested,
+  on GitHub or on Forgejo. Known limits: a label an Issue template sets would
+  defeat this, and it says nothing about an Issue's comments, which `tf issue
+  view` prints without their author.
+- *Order.* An Issue that another selected Issue names under Dependencies comes
+  before that one; then by severity, `high` first; then oldest first.
+- *Batches.* Up to four Issues each (a judgement, not a measurement), taken in
+  that order; each batch is one iteration. Right before planning, the manager
+  reads the batch's Issues again: one that no longer meets the selection is left
+  out with that reason. The brief is "Plan only. Backlog run. Begin planning
+  pass on Issues #a, #b, ... (plan exactly these, listed in priority order).
+  Return the plan table as your final message and spawn nothing." A batch with nothing left to plan is skipped.
+- *Not implementable now.* With the table, impl-lead's planning pass names each
+  Issue of a backlog batch that it left out of the table, with the reason. Only
+  these count: it is a decision record (its work is in other Issues), it depends
+  on an Issue that is undecided, or open and not in this plan, or it needs a step
+  only the human can do. The manager runs `tf issue comment` with a body whose
+  first line is `Left out of a backlog run: <reason>`, and does not try the Issue
+  again in this run. In this route it may close a decision record too, under the conditions of
+  *Source reports* (Issues).
+- *Every Issue gets an outcome.* The snapshot and, per Issue, the outcome with
+  its PR or reason are kept in `.manager-state.json`. The comments, and the PRs,
+  also survive a refused write of that file. An Issue of a batch that neither the
+  plan nor impl-lead's final report accounts for is recorded as not attempted.
+- *No loop.* A backlog run has no post-merge review and no loop check. If the goal
+  asks for a review too, the manager says at the start that the human can ask for
+  it after the run.
+- *End.* The run ends when every Issue of the snapshot has an outcome; the
+  manager then gives one final report (`agents/manager.md`, Phase 4). The plugin
+  update is a statement there, once for the whole run, and nothing waits for it.
 
 ## Role bounds
 - Every agent has exactly one job. Route out-of-scope work to the right
@@ -520,7 +574,9 @@ Issue may carry no `severity:` label, for example one filed before
 `tf issue create` checked it, or not through `tf`. A fresh research team sets it (the human's decision on
 #498, which replaces the one on #164 for these Issues).
 - *When.* Before the manager plans a batch that includes such an Issue. It
-  spawns a fresh research-lead for those Issues and plans after the report.
+  spawns a fresh research-lead for those Issues and plans after the report. A
+  backlog run does it once, before its first batch, and never for an Issue with
+  no labels at all (*Backlog run*).
 - *How.* research-lead estimates the harm if the Issue is right and stays
   undone: `high`, `medium` or `low`. It first runs `tf issue comment <n>` with
   a body whose first line is `Severity set by research: <level>` and which then

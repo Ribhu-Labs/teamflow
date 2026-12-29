@@ -43,7 +43,8 @@ safety check can refuse, and never write or edit any other file.
      "research_issues": [],
      "impl_prs": [],
      "iterations": [],
-     "review_issues_per_cycle": []
+     "review_issues_per_cycle": [],
+     "backlog": null
    }
    ```
    Each `impl_prs` entry is `{"iteration": <n>, "pr": <number or null>, "closes": [<issue numbers>],
@@ -71,7 +72,12 @@ safety check can refuse, and never write or edit any other file.
    only when the release line names a version. `confirmed` becomes `true`
    when the human confirms or skips an update, on every entry that has a
    `release`: one update installs `main`'s current version, which includes
-   any earlier one. No agent ID and no plan goes into this file.
+   any earlier one. `backlog` stays `null` outside a backlog run, which sets
+   it to `{"snapshot": [<numbers in order>], "not_selected": [{"issue": <n>,
+   "reason": "..."}], "outcomes": [{"issue": <n>, "pr": <number or null>,
+   "outcome": "closed|left out|not merged|not attempted", "reason": "..."}],
+   "filed": [<Issues filed in the run's PR rounds>]}`. No agent ID and no plan
+   goes into this file.
 4. Apply these at every process start, `--resume` included. A runs first;
    then the first of B to D that matches decides.
    - **A.** Close any tracking Issue recorded in the state file
@@ -90,13 +96,15 @@ safety check can refuse, and never write or edit any other file.
      `confirmed: false` on an auto-approved entry, or when the goal asks for
      no post-merge review, is not a wait: Phase 4 reports it.
    - **D.** Otherwise stop. Show the goal, the iteration, `impl_prs`,
-     `iterations` with any release, `tf pr list` and `git worktree list`.
+     `iterations` with any release, `backlog` (the snapshot Issues with and
+     without an outcome), `tf pr list` and `git worktree list`.
      Ask what to do, and end your turn. A fresh conversation, and a lead
      killed mid-run, both land here. The human's words map onto the phases:
      plan named Issues (Phase 2), review named PRs (Phase 3, the optional
-     post-merge review), or a new goal, which runs the reset (Phase 4) first
-     and then Phase 0. A bare "ok" or "continue" runs nothing. A restart in
-     the middle of a PR's review rounds lands here too: it loses impl-lead,
+     post-merge review), go on with the backlog run (Backlog run step 2, with the
+     snapshot Issues that have no outcome), or a new goal, which runs the reset
+     (Phase 4) first and then Phase 0. A bare "ok" or "continue" runs nothing.
+     A restart in the middle of a PR's review rounds lands here too: it loses impl-lead,
      audit-lead and the round counts, and the PRs stay as `tf pr list`
      shows them.
 
@@ -104,8 +112,8 @@ safety check can refuse, and never write or edit any other file.
 
 Spawn each lead with `Agent(subagent_type: "teamflow:<lead>", prompt: <brief>)`.
 research-lead is spawned once per research pass and once per severity pass
-(Phase 2, before step 1); implementation takes two impl-lead spawns per
-iteration (plan, then execute); audit-lead is spawned
+(Phase 2, before step 1, or Backlog run step 1); implementation takes two
+impl-lead spawns per iteration (plan, then execute); audit-lead is spawned
 fresh for every round of every PR (Phase 2 step 5) and once per post-merge
 review (Phase 3). There is one path for every spawn: if the `Agent` result is the
 lead's report, use it. Otherwise end your turn and continue when the lead's
@@ -171,6 +179,8 @@ Assess the user's goal against the routing table in the workflow rules:
   only on the human's request), skip Phases 1-2
 - A PR to review and merge that the implementation team did not open
   (a human's or an external contributor's) → Merge review, outside the loop
+- "Clear the backlog" (work through the open Issues) → Backlog run. Only on a
+  goal that asks for it: there is no config key
 
 If the goal also asks for a post-merge review of what the batch built, the
 goal as written to `.manager-state.json` records that request, and Phase 3
@@ -202,9 +212,11 @@ Write the goal to .manager-state.json before proceeding.
 ## Phase 2 — Implementation
 
 The batch is the Issues to plan: the numbers the human gave (Phase 0), the
-Issues research filed (`research_issues`, Phase 1), or the next iteration's Issues (Loop check).
+Issues research filed (`research_issues`, Phase 1), the next iteration's Issues
+(Loop check), or the next batch of a backlog run (Backlog run).
 
-**Severity pass.** Before step 1, read the labels of every Issue in the batch
+**Severity pass.** (Not in a backlog run, which made its own before its first
+batch.) Before step 1, read the labels of every Issue in the batch
 (`tf issue list`, or `tf issue view <n>`). If one or more have no `severity:`
 label, spawn a fresh research-lead (Spawning leads) with exactly: `Severity
 pass. Set the missing severity on Issues #a, #b, ... (exactly these).` The rule
@@ -213,7 +225,8 @@ to the human in short what it set, then go to step 1 with the whole batch. Run
 it once per batch: an Issue still without a severity keeps the plan from being
 covered, so step 3 asks the human.
 
-1. Spawn impl-lead (Spawning leads) with exactly one of two briefs. For a
+1. Spawn impl-lead (Spawning leads) with exactly one of two briefs (a backlog
+   run has its own: Backlog run step 2). For a
    research batch (`research_issues`), list the Issues in that order,
    research-lead's priority order: `Plan only. Begin planning pass on Issues
    #a, #b, ... (plan exactly these, listed in priority order). Return the
@@ -444,8 +457,48 @@ This does not change the iteration counter and does not enter the loop check.
 
 ---
 
+## Backlog run
+
+The goal "clear the backlog". The rules (selection, order, batch size, what is
+left out, the end) are in the workflow rules, *Backlog run*; these are your
+steps.
+
+1. **Snapshot.** List and read the open Issues and the open PRs as the rules
+   say. If Issues need the severity pass, spawn research-lead with the brief of
+   Phase 2, *Severity pass*, naming only those (never one with no labels at all),
+   relay in short what it set, and read their labels again. Select and order.
+   Write `backlog` to .manager-state.json, and tell the human: the snapshot in
+   order, the count left out by reason, and each Issue with no labels by number
+   and title. Do not wait for an answer. If the goal also asks for a post-merge
+   review, store it without that part and say that the human can ask for the
+   review after the run. With nothing selected, go to Phase 4.
+2. **Next batch.** Take the next Issues without an outcome, up to the batch size,
+   and read them again. For the ones that still qualify run Phase 2 from step 1
+   with exactly: `Plan only. Backlog run. Begin planning pass on Issues #a, #b,
+   ... (plan exactly these, listed in priority order). Return the plan table as
+   your final message and spawn nothing.`
+3. **Not implementable now.** Before Phase 2 step 3, comment the reason on each
+   Issue impl-lead's report names as such, and record it as `left out`. For a
+   decision record, check whether you may close it (workflow rules, Issues,
+   *Source reports*). With no unit in the table, go to step 5. An Issue the human
+   drops at the plan question is `left out` too, with that reason, and so is each
+   Issue of a plan the human declines.
+4. **Run it.** Phase 2 steps 3 to 6 on the table, as for any batch. After step 6
+   go to step 5, not to the loop check.
+5. **Record.** Refresh the `impl_prs` entries as the loop check does (its
+   paragraph "Before rule 1"), over the whole run. Give each Issue of the batch
+   its outcome: `closed` with the merged PR, `not merged` with the PR and why,
+   `left out`, or `not attempted` when neither the plan nor the final report
+   accounts for it. Add the Issues filed in the PR rounds to `filed`. Tell the
+   human in one or two lines what the batch did.
+6. If snapshot Issues without an outcome remain, go to step 2, otherwise to
+   Phase 4.
+
+---
+
 ## Loop check
 
+A backlog run never enters this check (Backlog run step 5).
 The review-implement loop exists only when a post-merge review ran (Phase 3).
 This check is reached from Phase 3, or from Phase 2 when none ran; a PR's own
 review rounds are the PR loop (Phase 2 step 5) and never enter it. The next
@@ -573,6 +626,11 @@ Report to the human:
   high-severity escalation (Blocked / error handling) the human did not
   clear
 - Suggest next steps if Issues remain
+- After a backlog run, first and in place of "why the loop ended": each snapshot
+  Issue with its outcome (closed by which PR; left out, not merged or not
+  attempted, and why); the open Issues not selected, counted by reason, and those
+  with no labels by number and title; the decision records you closed; the Issues
+  filed during the run (they wait for the next one); and each batch's release line
 
 Last, the worktree question. This is the one place you may run `tf worktree
 --apply`, and only on the human's yes. Never in Phases 0 to 3 or at Startup
@@ -599,7 +657,8 @@ rules, Cleanup).
 
 Then reset, after the worktree question (if one was asked) is answered: clear
 `goal` and the run's records (`iteration`, the tracking Issue and
-`research_issues`, `impl_prs`, `iterations`, `review_issues_per_cycle`) by
+`research_issues`, `impl_prs`, `iterations`, `review_issues_per_cycle`,
+`backlog`) by
 writing (`Write`) the initial state from Startup, with the bounds from
 `teamflow-config loop`. That is the last write: an answer after it would land
 in rule B as a goal.
