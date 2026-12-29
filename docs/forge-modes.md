@@ -5,21 +5,23 @@ modes, set by `forge` in `.claude/teamflow.json`:
 
 - **`local` (default).** No forge and no `gh` needed. Issues and PRs are
   records in the git common directory (`.git/teamflow/`), shared by every
-  worktree and never committed or pushed. audit-lead runs the gate and
-  merges into `main` itself with `tf pr merge`. Separation of reviewer and author is a process
+  worktree and never committed or pushed. The reviewer of the round (the code
+  reviewer, or audit-lead in an audit round) runs the gate and
+  merges into `main` itself with `tf pr merge` (a code review round under the
+  manager has not been run, in any mode). Separation of reviewer and author is a process
   rule.
 - **`github` (opt-in).** Issues and PRs live on GitHub. The local
   duplicates switch off: a `teamflow/code-review` commit status on the
   reviewed head replaces review labels, CI's `gate` check replaces
-  audit-lead's second gate run. With the teamflow branch ruleset, GitHub
-  enforces both: audit-lead's `tf pr review --verdict APPROVE` arms
+  the reviewer's second gate run. With the teamflow branch ruleset, GitHub
+  enforces both: the reviewer's `tf pr review --verdict APPROVE` arms
   auto-merge, pinned to the reviewed head, and GitHub merges once they pass
   (at once if the PR is already clean). `tf pr merge` is then only the
   fallback, when arming fails (`tf pr review` exits 4 with the verdict
   recorded). `tf pr review` arms nothing for a stacked PR or a repository
   whose rules do not name both `gate` and `teamflow/code-review`, and says so.
   Without such a ruleset (none, for example a private repository on a free
-  plan; one lacking either context; or one `tf` cannot read), audit-lead runs
+  plan; one lacking either context; or one `tf` cannot read), the reviewer runs
   `tf pr merge`, which never arms auto-merge there: it waits for the `gate`
   check, checks it and the verdict itself, and merges directly: the same
   process control as local mode. Another required check (say `build`) does not
@@ -34,7 +36,7 @@ modes, set by `forge` in `.claude/teamflow.json`:
   comes only from the environment variable `TF_FORGEJO_TOKEN`. Like GitHub, a
   `teamflow/code-review` commit status on the head is the claim and the
   verdict, a COMMENT review carries the verdict text, and CI's commit statuses
-  replace audit-lead's second gate run: `tf pr gate` reads the base branch
+  replace the reviewer's second gate run: `tf pr gate` reads the base branch
   protection's required contexts and the `gate / gate (pull_request)` status
   (from `templates/forgejo-ci.yml`), and a missing one is exit 2 after the
   wait. `tf pr review` arms nothing. `tf pr merge` waits for CI like `tf pr

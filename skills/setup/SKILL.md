@@ -87,12 +87,14 @@ runs unenforced, with `tf` checking the gate and the verdict itself.
    your instance). Make the gate green:
    on a red base branch every review fails.
 2. Choose the models, before the setup branch is committed (optional;
-   `docs/setup.md`, Models has the observations and the costs). The agent files carry aliases (leads `opus`, workers
-   `sonnet`) and the manager follows the session's model, so with nothing set
+   `docs/setup.md`, Models has the observations and the costs). The agent files
+   carry aliases (leads and code reviewer `opus`, workers `sonnet`) and the
+   manager follows the session's model, so with nothing set
    every agent runs on whatever the account's aliases and default point at.
    `tf setup` does not write `.claude/settings.json`, so walk the user through
    it by hand and ask, one question at a time:
-   - Which full model ID for the leads (the `opus` tier), and which for the
+   - Which full model ID for the leads and the code reviewer (the `opus` tier),
+     and which for the
      workers (the `sonnet` tier)? They must be IDs the account can run: an
      alias or a typo fails every agent of that tier with a 404, and a retired
      ID may silently run as the current model. Do not guess an ID.
@@ -146,9 +148,11 @@ Each check is cheap and catches a different failure:
    `high`, covers the plan: then the manager approves it and tells you;
    `docs/setup.md`, "Plan approval", before you raise it), the implementer works in its own worktree and
    opens the PR with `tf pr create` and returns; the manager then spawns a
-   fresh audit-lead, which claims the PR, runs the gate, has five fresh
-   specialists review it, records the one verdict and arms or runs the merge
-   (workflow skill, Review and merge). This path has not been run live.
+   fresh code reviewer, which claims the PR, runs the gate, makes the checks, records
+   the one verdict and arms or runs the merge (audit-lead with five fresh
+   specialists does this instead if the Issue is `severity:high` or you ask for an
+   audit: workflow skill, Review and merge, *Kind of round*). This path has not been
+   run live.
 
 Afterwards clear the worktrees and `worktree-agent-*` branches that isolated
 subagents leave behind: run `tf worktree`, read the list, then

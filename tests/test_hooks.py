@@ -20,16 +20,14 @@ HOOK = ROOT / "hooks" / "check-spawn"
 
 AREAS = ["architect", "security", "quality", "docs", "simplicity"]
 ALLOWED = {
-    "manager": ["research-lead", "impl-lead", "audit-lead"],
+    "manager": ["research-lead", "impl-lead", "audit-lead", "code-reviewer"],
     "research-lead": ["researcher"],
     "impl-lead": ["implementer"],
     "audit-lead": [f"{a}-auditor" for a in AREAS],
 }
-# code-reviewer is retired (#258 D3) and so absent from ALLOWED; it must stay denied.
-# So must the six names from before the rename (#470).
+# The six names from before the rename (#470) must stay denied.
 EVERY_TYPE = {t for types in ALLOWED.values() for t in types} | {
-    "manager", "research-lead", "impl-lead", "audit-lead", "implementer",
-    "code-reviewer", "review-lead", *(f"{a}-reviewer" for a in AREAS),
+    "manager", "review-lead", *(f"{a}-reviewer" for a in AREAS),
 }
 
 
@@ -85,12 +83,16 @@ class SpawnHook(unittest.TestCase):
         self.assertDenied(spawn("teamflow:impl-lead", "teamflow:researcher"),
                           "teamflow:implementer")
 
-    def test_retired_code_reviewer_is_spawned_by_no_one(self):
-        # #258 D1 (c) and D3: audit-lead is reached through the manager, and
-        # code-reviewer is archived, so neither lead spawns them.
-        for caller in ("manager", "impl-lead", "audit-lead"):
+    def test_only_the_manager_spawns_the_code_reviewer(self):
+        # #472 R8: one code reviewer per round, spawned by the manager; it spawns nobody.
+        self.assertNoDecision(spawn("teamflow:manager", "teamflow:code-reviewer"))
+        for caller in ("research-lead", "impl-lead", "audit-lead", "code-reviewer"):
             with self.subTest(caller=caller):
                 self.assertDenied(spawn(f"teamflow:{caller}", "teamflow:code-reviewer"))
+        self.assertDenied(spawn("teamflow:code-reviewer", "teamflow:quality-auditor"), "nothing")
+
+    def test_no_lead_spawns_another_lead(self):
+        # #258 D1 (c): audit-lead is reached through the manager.
         self.assertDenied(spawn("teamflow:impl-lead", "teamflow:audit-lead"))
 
     def test_missing_or_non_string_subagent_type_is_denied(self):

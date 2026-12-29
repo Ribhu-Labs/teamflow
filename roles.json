@@ -1,5 +1,5 @@
 {
-  "manager": ["research-lead", "impl-lead", "audit-lead"],
+  "manager": ["research-lead", "impl-lead", "audit-lead", "code-reviewer"],
   "research-lead": ["researcher"],
   "impl-lead": ["implementer"],
   "audit-lead": [

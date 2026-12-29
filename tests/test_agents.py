@@ -96,10 +96,10 @@ class RestoreHeadAfterCheckout(unittest.TestCase):
 
     def test_every_agent_that_checks_out_a_pr_restores_head(self):
         files = [f for f in sorted(AGENTS.glob("*.md")) if "tf pr checkout" in f.read_text()]
-        self.assertEqual(len(files), 6, [f.name for f in files])
+        self.assertEqual(len(files), 7, [f.name for f in files])
         for f in files:
             with self.subTest(agent=f.name):
-                # audit-lead restores by name: locally `tf pr merge` detaches its worktree.
+                # audit-lead and code-reviewer restore by name: locally `tf pr merge` detaches their worktree.
                 self.assertRegex(f.read_text(), r"`git checkout (-|<that branch>)`")
 
 
@@ -108,12 +108,13 @@ class AgentModels(unittest.TestCase):
 
     A project pins each alias to a full ID with ANTHROPIC_DEFAULT_OPUS_MODEL /
     ANTHROPIC_DEFAULT_SONNET_MODEL in its settings `env`; the manager inherits
-    the session's model. A full ID in a lead or worker would escape that remap.
+    the session's model. A full ID in any other agent would escape that remap.
     """
 
     EXPECTED = {
         "manager": "inherit",
         "research-lead": "opus", "impl-lead": "opus", "audit-lead": "opus",
+        "code-reviewer": "opus",
         "researcher": "sonnet", "implementer": "sonnet",
         "architect-auditor": "sonnet", "security-auditor": "sonnet",
         "quality-auditor": "sonnet", "docs-auditor": "sonnet",
@@ -132,7 +133,7 @@ class AgentModels(unittest.TestCase):
             with self.subTest(agent=name):
                 self.assertEqual(self.model(name), want)
 
-    def test_only_the_manager_inherits_and_no_lead_or_worker_has_a_full_id(self):
+    def test_only_the_manager_inherits_and_no_other_agent_has_a_full_id(self):
         for name in self.EXPECTED:
             m = self.model(name)
             with self.subTest(agent=name):
@@ -140,11 +141,12 @@ class AgentModels(unittest.TestCase):
                 self.assertNotIn("claude-", m)
 
     def test_tiers_follow_the_spawn_table(self):
-        # roles.json: a spawner other than the manager is a lead; what it spawns is a worker.
+        # roles.json: what the manager spawns (the leads and the code reviewer) is on opus;
+        # what those spawn is a worker.
         roles = json.loads((ROOT / "roles.json").read_text())
-        leads = set(roles["manager"])
-        workers = {w for lead in leads for w in roles.get(lead, [])}
-        self.assertEqual({n for n, m in self.EXPECTED.items() if m == "opus"}, leads)
+        managers_own = set(roles["manager"])
+        workers = {w for name in managers_own for w in roles.get(name, [])}
+        self.assertEqual({n for n, m in self.EXPECTED.items() if m == "opus"}, managers_own)
         self.assertEqual({n for n, m in self.EXPECTED.items() if m == "sonnet"}, workers)
 
     def test_the_model_reader_sees_the_value_and_ignores_other_keys(self):

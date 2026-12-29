@@ -1,8 +1,9 @@
 ---
 name: security-auditor
 description: >
-  Read-only security auditor. Spawned by audit-lead, per PR before it merges
-  (per-PR mode) and, when the human asks for a post-merge review, to audit
+  Read-only security auditor. Spawned by audit-lead, in an audit round of a PR
+  before it merges (per-PR mode) and, when the human asks for a post-merge
+  review, to audit
   the codebase from the security perspective and file findings as Issues.
   Never invoked directly by the human — invoke audit-lead instead.
 model: sonnet
@@ -42,10 +43,10 @@ mode (below).
    the change, then read the PR's diff (`tf pr diff <N>`). Review the whole
    head from your perspective (Scope, above), every round, never only what
    changed since an earlier round.
-4. Checks that are yours alone, taken over from the retired code-reviewer
-   (workflow rules, Teams); no other specialist makes them:
-   - **Changes to a checker (item f of the retired code-reviewer's checklist;
-     yours alone).** Anything that greps, bans, validates or filters,
+4. Checks that are yours alone in an audit round (workflow rules, Teams); no
+   other specialist makes them:
+   - **Changes to a checker (item f; yours alone).** Anything that greps, bans,
+     validates or filters,
      including `gate.sh`. The gate cannot vouch for a change to itself. Build
      your own controls, never the implementer's: true positives for every form
      the check exists to catch, and negative controls of legitimate code that

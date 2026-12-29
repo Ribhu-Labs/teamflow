@@ -12,7 +12,7 @@
     {
       "name": "teamflow",
       "source": "./",
-      "description": "A research, implementation and review agent pipeline with the review team reviewing every PR before it merges",
+      "description": "A research, implementation and review agent pipeline in which every PR is reviewed before it merges, by one code reviewer or by an audit team",
       "license": "Apache-2.0"
     }
   ]

@@ -77,8 +77,9 @@ is in the workflow skill (`skills/workflow/SKILL.md`, "Issues and PRs: `tf`",
 *Command form*). The reasons and rule syntax were not checked against Claude
 Code's docs. In GitHub mode with the ruleset, `tf pr review --verdict
 APPROVE` now arms auto-merge itself (Forgejo mode arms nothing: the reviewer runs `tf pr merge`), so the reviewer runs no merge command on
-the normal path (decided on #227; the merging actor is now audit-lead, whose
-prompt carries the same steps, read, not run). Auto mode reads the command
+the normal path (decided on #227; the merging actor is now the
+reviewer of the round, the code reviewer or audit-lead, whose prompts carry the
+same steps, read, not run; a code review round under the manager has not been run). Auto mode reads the command
 text, not what `tf` runs inside it, and whether it treats `tf pr review`
 differently from `tf pr merge` is untested. If auto mode stops your sessions,
 add the rule to an existing `permissions.allow` in the repository root where
@@ -266,7 +267,8 @@ are not yours.
 
 **Models.** The agent files name a tier, not a model version (`agents/*.md`,
 frontmatter `model`; checked by `tests/test_agents.py`): the leads
-(research-lead, impl-lead, audit-lead) are `opus`, the workers (researcher,
+(research-lead, impl-lead, audit-lead) and the code reviewer are `opus`, the
+workers (researcher,
 implementer and the five auditors) are `sonnet`, and the manager is
 `inherit`, so it runs on the session's model. A project that wants exact
 versions pins them in its `.claude/settings.json`. A prompt never chooses a
@@ -282,8 +284,9 @@ spawned agent's model, and `.claude/teamflow.json` has no model key:
 }
 ```
 
-The two variables pin the `opus` and `sonnet` aliases, so every lead and every
-worker runs on the full ID named. `model` pins the manager: a full ID there is
+The two variables pin the `opus` and `sonnet` aliases, so every lead, the code
+reviewer and every worker run on the full ID named. `model` pins the manager: a
+full ID there is
 never remapped, and `claude --agent teamflow:manager --model <full ID>`
 overrides it for one run. The IDs above are examples; use IDs your account can
 run. What a research pass observed (Claude Code 2.1.345, `claude -p`, a scratch
@@ -315,7 +318,8 @@ What this costs you:
   project with no `--model`, not only the manager's. Observed under `-p`
   only: a main thread with no `--agent` ran the settings `model` (#384 Q4);
   interactive sessions were not run.
-- **Tied to the alias family.** "Leads" means every `opus` agent and "workers"
+- **Tied to the alias family.** "Leads" here means every `opus` agent, the code
+  reviewer included, and "workers"
   every `sonnet` agent. Mapping an alias to a model of another family was not
   run.
 - **A wrong value fails.** A typo, or an alias such as `haiku` as the value,
