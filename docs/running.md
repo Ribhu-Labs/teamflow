@@ -25,10 +25,11 @@ it; the manager and the leads load it as their first step.
 flowchart TD
     Goal["Goal, or Issue numbers, from the human"] --> Manager["manager: routes every handoff"]
     Manager -->|"goal or task with no Issue"| Research["research-lead and researchers: file Issues and a tracking Issue"]
-    Manager -.->|"Issue numbers given: research skipped (optional)"| Plan
+    Manager -.->|"Issue numbers given (optional)"| Prep
     Manager -.->|"Review what we just built (optional)"| Post
     Manager -.->|"a PR the implementation team did not open (optional)"| MR
-    Research --> Plan
+    Research --> Prep
+    Prep["before planning, only for Issues that need it: a fresh research-lead sets a missing severity and, if needs_discussion is research, decides undecided Issues"] --> Plan
     Plan["impl-lead, plan only: returns the plan table"] --> Approve{"plan approval"}
     Approve -->|"human approves"| Exec
     Approve -->|"plan covered by teamflow_auto_approve: manager auto-approves"| Exec
@@ -54,7 +55,7 @@ flowchart TD
     Next -.->|"yes (optional)"| Post
     Next -->|"no"| Done["Done: manager reports to the human"]
     Post["audit-lead, diff-review mode: files new Issues"] --> Loop{"manager's loop check"}
-    Loop -->|"continue: next iteration plans exactly the new Issues"| Plan
+    Loop -->|"continue: next iteration plans exactly the new Issues"| Prep
     Loop -->|"no new Issues, or the loop stops"| Done
 ```
 
@@ -72,7 +73,10 @@ works through the open Issues without being given their numbers. The rules are i
   `severity:` label, no `needs-discussion` and no open PR that closes them. An
   Issue with other labels but no severity gets one from a research team first. An
   Issue with no labels at all is skipped and listed for you: on a public
-  repository anyone can open one.
+  repository anyone can open one. With `needs_discussion` set to `research`
+  ([setup.md](setup.md), "Undecided Issues"), research teams first decide the
+  `needs-discussion` Issues, in groups of up to four, and the ones they decide can
+  be taken too.
 - **How it goes.** Batches of up to four Issues, dependencies first, then by
   severity, then oldest first. Each batch is planned, reviewed, merged and
   released like any other, and each Issue is attempted once. An Issue that cannot
@@ -94,10 +98,22 @@ works through the open Issues without being given their numbers. The rules are i
   another Claude Code session in this repository could still resume. So run no
   other session there meanwhile if that matters to you.
 - **When it ends.** When each listed Issue has an outcome, with one report. That
-  is not an empty backlog: undecided Issues stay open, and problems that reviews
+  is not an empty backlog: Issues still undecided stay open, and problems that reviews
   file on the way wait for the next run. The plugin update stays yours too.
 - **Not known.** How many batches fit in one session (the manager's prompt sets
   `maxTurns: 200`).
+
+**Undecided Issues.** An Issue with `needs-discussion` waits for you: a plan that
+holds one is never auto-approved, and the manager names it when it asks. With
+`needs_discussion` set to `research`, a fresh research team decides it before the
+batch is planned. The manager records the decision as a comment that starts
+`Decided by the research team, not by the human.`, swaps `needs-discussion` for
+`decided-by-research`, and tells you, without waiting for an answer. What the team
+cannot decide stays with you. The final report lists every such decision with the
+PRs built on it. The rules are in `skills/workflow/SKILL.md`, Issues, *Deciding
+team*; what you give up and how to overrule a decision are in
+[setup.md](setup.md), "Undecided Issues". **This has not been run**, not even as a
+trial.
 
 **What was run.** On 2026-11-03, Claude Code 2.1.308, `claude -p` from a
 checkout of this branch (details under Headless). Observed: the plugin loads
@@ -122,7 +138,8 @@ workers had reported (#319), so it is not evidence the wait always holds. **Not 
 `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS`, a restart, a per-PR round with the
 review team (audit-lead and its five specialists, as merged on `main`; only
 the old code-reviewer path above ran), a post-merge review and its loop, a
-backlog run, a three-layer spawn chain (the design needs none), and a headless
+backlog run, a decision pass (`needs_discussion` at `research`), a three-layer
+spawn chain (the design needs none), and a headless
 run to a merged PR (see Headless). The spawn hook's table was read in
 `hooks/check-spawn` for the new layout; the observed hook allows above are
 from before it.
@@ -160,7 +177,7 @@ it and it carries on (rule C, which is how `claude -p --resume <session id>
 "yes"` works). If a non-auto-approved iteration has an unconfirmed release,
 it asks you to confirm or skip the update (rule U). Otherwise it stops and
 asks what to do, showing the goal, the iteration, the recorded PRs and
-releases, a backlog run's progress, `tf pr list` and the worktrees (rule D). Not
+releases, the decisions research made, a backlog run's progress, `tf pr list` and the worktrees (rule D). Not
 run live, beyond the headless resume described below.
 
 **Headless (`claude -p`).** Run on 2026-11-03 with Claude Code 2.1.308,

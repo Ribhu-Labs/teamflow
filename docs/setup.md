@@ -124,14 +124,15 @@ unset, and `teamflow-config` prints the effective values:
 
 ```json
 { "forge": "local", "remote": "origin", "forgejo_url": "", "base": "main", "tdd": "required",
-  "teamflow_auto_approve": "low",
+  "teamflow_auto_approve": "low", "needs_discussion": "human",
   "loop": { "exit_severity_threshold": "medium", "max_open_issues_to_continue": 0 } }
 ```
 
 `forge` is `local`, `github` or `forgejo`; `forgejo_url` (the server's base
 URL, `tf` appends `/api/v1`) matters only for `forgejo`, and the token is never
 in this file: it is `TF_FORGEJO_TOKEN` in the environment. `tdd` is `required` or `recommended`: how strictly reviewers grade missing
-red/green evidence. `teamflow_auto_approve` is described next.
+red/green evidence. `teamflow_auto_approve` and `needs_discussion` are described
+next.
 
 **Plan approval** (`teamflow_auto_approve`) is `none`, `low` (default),
 `medium` or `high`: the highest rating a plan may have and still be executed
@@ -145,7 +146,8 @@ research: <level>`, and that level counts like any other. The exception is an
 Issue with no labels at all in a backlog run, which is neither rated nor planned
 (`skills/workflow/SKILL.md`, *Backlog run*). The plan waits for
 you at every value when an Issue still has no `severity:` label after that,
-has more than one, or carries `needs-discussion`; `none` makes every plan
+has more than one, or carries `needs-discussion` (with `needs_discussion` at
+`research`, one the research team did not decide); `none` makes every plan
 wait. The rules, the full list and what still reaches you are in the workflow
 skill (`skills/workflow/SKILL.md`, Handoffs, Auto-approval, and Issues,
 *Missing severity*). What to know about the setting, above all before you raise
@@ -166,8 +168,9 @@ it:
   touches no sensitive file, is worked on without your approval (in a backlog
   run, only if it has some other label). The manager
   tells you which severity was set, but does not wait for an answer. To keep
-  such a plan waiting, give the Issue `needs-discussion` or a `severity:` label
-  above the setting, or set `none`.
+  such a plan waiting, give the Issue a `severity:` label above the setting, or
+  `needs-discussion` (which holds it only while `needs_discussion` is `human`), or
+  set `none`.
 - **It overrides `loop.exit_severity_threshold`** for new Issues it covers: at
   `medium`, the loop can go on to a post-merge review cycle's new
   `severity:medium` Issues, where the default threshold (`medium`) ends the
@@ -185,6 +188,75 @@ it:
 
 These are instructions to the manager, not checks in code. This flow has not
 been run live, `medium` and `high` included.
+
+**Undecided Issues** (`needs_discussion`) is `human` (default) or `research`: who
+decides an Issue labelled `needs-discussion`. At `human` only you do. At `research`
+a fresh research team decides it for you before the manager plans it, in a backlog
+run before the run selects its Issues. It can also set a missing severity, and
+never changes one that is there. The rules are in the workflow skill
+(`skills/workflow/SKILL.md`, Issues, *Deciding team*).
+
+To turn it on, in this order:
+
+1. **Update the plugin first**, for everyone who works in the repository. A
+   `teamflow-config` that does not know the key exits 2, and so does every `tf`
+   command that reads the configuration (run with 0.38.0: `teamflow-config`, `tf
+   mode` and `tf issue list`, with the key set).
+2. **Create the new label.** On a repository already set up for GitHub or Forgejo,
+   run `tf setup --forge github --apply` (or `--forge forgejo`) again: it adds
+   `decided-by-research` and leaves the labels that exist (tested against the fakes
+   in `tests/`, not on a server). Without `--forge` it runs in local mode and
+   creates none. If the label is missing, the label edit fails and the Issue stays
+   undecided (tested against the Forgejo fake; with a real `gh` not run). Local mode
+   needs no such step.
+3. Set `"needs_discussion": "research"` in `.claude/teamflow.json` on the base
+   branch. A key in `.claude/settings.local.json` has no effect: `teamflow-config`
+   does not read that file.
+
+What you give up at `research`:
+
+- **No subject is kept for you.** The team can decide security, permissions,
+  accounts, publishing, scope and cost, and an Issue whose body says that only you
+  may decide.
+- **That includes its own authority.** It can decide questions about the agents'
+  rules, about auto-approval and about this setting.
+- **You may see it only afterwards.** A plan built on its decisions does not wait
+  for you if `teamflow_auto_approve` covers it ("Plan approval", above), so the work
+  can merge before you have read the decision. The manager tells you each decision
+  when it is made and lists them all in its final report; it waits for no answer. To
+  see every plan before work starts, set `teamflow_auto_approve` to `none`.
+- **You cannot prove who decided.** The comment and the label are a convention that
+  the agents follow. `tf issue view` names the author of each comment, but where
+  you and the agents share one login that name cannot tell you from an agent.
+  Comments in local mode have no recorded author. On a public repository a
+  stranger's comment is among what the team reads: its author name shows, but text
+  inside a comment can imitate another comment's heading.
+- **A missing `needs-discussion` no longer means that you decided.** Look for
+  `decided-by-research`.
+
+What stays: the team may answer "cannot decide", and then the Issue waits for you
+as before. Review and the gate apply to every PR. Agents never run the plugin
+update, cannot supply a credential or an account, and do not work around a refused
+command. A critical security problem and the other escalations still reach you.
+
+**Find and overrule its decisions.** `tf issue list --state all --label
+decided-by-research` lists them (on GitHub at most 200). It also prints nothing
+when the label does not exist, so an empty list is not proof that there were none.
+The label stays until you tell the manager that you agree; nothing waits for that.
+To overrule one:
+
+- *Before it is planned:* tell the manager your decision, which it records like any
+  other. To take the question back without an answer, add `needs-discussion` and
+  leave `decided-by-research` on: an Issue with both is not sent to the team again.
+- *With a PR open:* close the PR on the forge (`tf` has no command for it), then as
+  above.
+- *After the merge:* file a follow-up Issue and revert through a PR that is
+  reviewed like any other (`tf` has no command that reopens an Issue or reverts).
+
+These are instructions to the agents, not checks in code. None of it has been run
+live, and no trial compared the team's decisions with a human's. #501 lists cases
+where the human departed from what research had recommended, so expect answers that
+are not yours.
 
 **Models.** The agent files name a tier, not a model version (`agents/*.md`,
 frontmatter `model`; checked by `tests/test_agents.py`): the leads

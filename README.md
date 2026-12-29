@@ -24,9 +24,10 @@ Launch `claude` and ask it to setup the teamflow plugin.
 flowchart TD
     Goal["Goal, or Issue numbers, from the human"] --> Manager["manager: routes every handoff"]
     Manager -->|"goal or task with no Issue"| Research["research-lead and researchers: file Issues and a tracking Issue"]
-    Manager -.->|"Issue numbers given: research skipped (optional)"| Plan
+    Manager -.->|"Issue numbers given (optional)"| Prep
     Manager -.->|"Review what we just built (optional)"| Post
-    Research --> Plan
+    Research --> Prep
+    Prep["before planning, only for Issues that need it: a fresh research-lead sets a missing severity and, if needs_discussion is research, decides undecided Issues"] --> Plan
     Plan["impl-lead, plan only: returns the plan table"] --> Approve{"plan approval"}
     Approve -->|"human approves"| Exec
     Approve -->|"plan covered by teamflow_auto_approve: manager auto-approves"| Exec
@@ -47,7 +48,7 @@ flowchart TD
     Next -.->|"yes (optional)"| Post
     Next -->|"no"| Done["Done: manager reports to the human"]
     Post["audit-lead, diff-review mode: files new Issues"] --> Loop{"manager's loop check"}
-    Loop -->|"continue: next iteration plans exactly the new Issues"| Plan
+    Loop -->|"continue: next iteration plans exactly the new Issues"| Prep
     Loop -->|"no new Issues, or the loop stops"| Done
 ```
 
@@ -55,6 +56,10 @@ The diagram is drawn from `skills/workflow/SKILL.md` and `agents/manager.md`;
 where the two differ, the workflow rules win. How to run it is in
 [docs/running.md](docs/running.md), which also records that per-PR review and
 the optional loop were read in the rules, not run live.
+
+An Issue labelled `needs-discussion` waits for your decision. The setting
+`needs_discussion` can hand those decisions to a research team instead; read what
+you give up first ([docs/setup.md](docs/setup.md), "Undecided Issues").
 
 Issues and PRs live in one of three
 forges, set by `forge` in `.claude/teamflow.json`: `local` (the default), `github`
