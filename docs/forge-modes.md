@@ -138,8 +138,9 @@ failed-step log of a red one; locally the tail of a fresh `scripts/gate.sh` run)
 `tf pr comments N`, `tf pr list --state open|closed|merged|all` and `tf worktree`
 (the list form: leftover agent worktrees and `worktree-agent-*` branches, local git
 only). Its `--apply` form removes the ones holding no work: the human runs it, or
-the manager in its Phase 4 on the human's yes (workflow rules, Cleanup). The
-tests use the fake `gh`. Against real GitHub, on this GitHub-mode repository,
+the manager in its Phase 4 on the human's yes, or without asking at the end of a
+backlog run in which every PR was reviewed and merged (workflow rules, Cleanup).
+The tests use the fake `gh`. Against real GitHub, on this GitHub-mode repository,
 `tf pr list` ran (`--state open` by the quality reviewer of PR #414, `--state
 all` again on 2026-12-17), `tf pr checks 414` printed `gate: pass` and `tf pr
 comments 414` printed the two verdict reviews of PR #414 (all three run on

@@ -75,9 +75,10 @@ safety check can refuse, and never write or edit any other file.
    any earlier one. `backlog` stays `null` outside a backlog run, which sets
    it to `{"snapshot": [<numbers in order>], "not_selected": [{"issue": <n>,
    "reason": "..."}], "outcomes": [{"issue": <n>, "pr": <number or null>,
-   "outcome": "closed|left out|not merged|not attempted", "reason": "..."}],
+   "outcome": "closed|left out|parked|not attempted", "reason": "..."}],
    "filed": [<Issues filed in the run's PR rounds>]}`. No agent ID and no plan
-   goes into this file.
+   goes into this file. An `outcomes` entry about no Issue (a release PR, a
+   release line) has `issue` `null`.
 4. Apply these at every process start, `--resume` included. A runs first;
    then the first of B to D that matches decides.
    - **A.** Close any tracking Issue recorded in the state file
@@ -255,6 +256,8 @@ covered, so step 3 asks the human.
    longer in the conversation, re-plan from step 1 instead of reconstructing
    it.
 5. **The PR loop.** (Workflow rules, Handoffs, the PR loop; Review and merge.)
+   In a backlog run, wherever this step or step 6 has you escalate, ask the human
+   or wait for the human's word, park instead (Backlog run step 4).
    The executing impl-lead returns a *PR-ready report* (no release line)
    when its implementers have reported, and again after each rework: for each
    PR open and ready, its number, branch and the Issues it closes. Keep its
@@ -483,14 +486,31 @@ steps.
    *Source reports*). With no unit in the table, go to step 5. An Issue the human
    drops at the plan question is `left out` too, with that reason, and so is each
    Issue of a plan the human declines.
-4. **Run it.** Phase 2 steps 3 to 6 on the table, as for any batch. After step 6
-   go to step 5, not to the loop check.
+4. **Run it.** Phase 2 steps 3 to 6 on the table, as for any batch, the plan
+   question of step 3 included. After step 6 go to step 5, not to the loop check.
+   Two things differ in Phase 2 steps 5 and 6:
+   - **Park.** Where they escalate to the human, ask, or wait for the human's word,
+     check the three stops first, then park as the rules say (*Parked*): comment on
+     the Issues, write the `outcomes` entry, resume impl-lead with the report and
+     tell it the PR is escalated, and go on. So with a lost report whose verdict
+     comment you cannot tell, pass on no comment; with a claim you cannot
+     attribute, release nothing; with a second unresolved release line, leave
+     `release` `null` and note that an update may be owed if a bump merged. A refused
+     command is not run again in any form. If the comment itself is refused, the
+     state file and the final report carry the reason.
+   - **Stop.** At one of the three stops (the rules, *Stops*) do what the rules say
+     and end your turn on the question; do not reset the state. On "go on", continue
+     where you stopped; on "end", take the open PRs as parked and go to step 5 and
+     then Phase 4.
 5. **Record.** Refresh the `impl_prs` entries as the loop check does (its
    paragraph "Before rule 1"), over the whole run. Give each Issue of the batch
-   its outcome: `closed` with the merged PR, `not merged` with the PR and why,
-   `left out`, or `not attempted` when neither the plan nor the final report
-   accounts for it. Add the Issues filed in the PR rounds to `filed`. Tell the
-   human in one or two lines what the batch did.
+   its outcome: `closed` with the merged PR (also when a parked one has merged
+   since), `parked` with the PR and why, `left out`, or `not attempted` when
+   neither the plan nor the final report accounts for it. Add the Issues filed in
+   the PR rounds to `filed`. Tell the human in one or two lines what the batch did.
+   Then check the second stop (more `severity:high` Issues filed than resolved)
+   for this batch, with the labels from `tf issue view <n>`. With no Issue left to
+   do, report it first in Phase 4 instead of asking.
 6. If snapshot Issues without an outcome remain, go to step 2, otherwise to
    Phase 4.
 
@@ -627,15 +647,26 @@ Report to the human:
   clear
 - Suggest next steps if Issues remain
 - After a backlog run, first and in place of "why the loop ended": each snapshot
-  Issue with its outcome (closed by which PR; left out, not merged or not
-  attempted, and why); the open Issues not selected, counted by reason, and those
-  with no labels by number and title; the decision records you closed; the Issues
-  filed during the run (they wait for the next one); and each batch's release line
+  Issue with its outcome (closed by which PR; left out or not attempted, and
+  why); every parked item with its Issue, its PR if any, the reason and what the
+  human can do about it; the stop, if one ended the run; the open Issues not
+  selected, counted by reason, and those with no labels by number and title; the
+  decision records you closed; the Issues filed during the run (they wait for the
+  next one); and each batch's release line, and whether a parked item dropped its
+  release (workflow rules, Handoffs, Release, *Unmerged*)
 
-Last, the worktree question. This is the one place you may run `tf worktree
---apply`, and only on the human's yes. Never in Phases 0 to 3 or at Startup
-(rule D lists worktrees with `git worktree list` only). It runs only when the
-run queue is empty: every lead has handed back and no batch, PR round or loop
+After a backlog run ask no worktree question. When the list has `removable`
+entries and the condition of the standing yes holds (workflow rules, Cleanup,
+*Standing yes*; read each PR's state with `tf pr view <N>`, its verdict is in the
+round's report), run `tf worktree --apply` once, without asking, as the next
+paragraph says for a yes (the empty run queue, the form of the call, what you
+relay, a refusal). Otherwise run nothing and say that the leftovers were kept and why. In both cases reset at
+once, in the same turn as the report.
+
+Last, except after a backlog run, the worktree question. Phase 4 is the one place
+you may run `tf worktree --apply`, and only on the human's yes (after a backlog
+run, the standing yes). Never in Phases 0 to 3 or at Startup (rule D lists
+worktrees with `git worktree list` only). It runs only when the run queue is empty: every lead has handed back and no batch, PR round or loop
 iteration remains to run in this session, so no agent you spawned is live. If
 the list was not read or nothing is `removable`, ask nothing. Otherwise, as
 the last thing in this report, ask one question: "Run `tf worktree --apply`?
@@ -658,8 +689,7 @@ rules, Cleanup).
 Then reset, after the worktree question (if one was asked) is answered: clear
 `goal` and the run's records (`iteration`, the tracking Issue and
 `research_issues`, `impl_prs`, `iterations`, `review_issues_per_cycle`,
-`backlog`) by
-writing (`Write`) the initial state from Startup, with the bounds from
+`backlog`) by writing (`Write`) the initial state from Startup, with the bounds from
 `teamflow-config loop`. That is the last write: an answer after it would land
 in rule B as a goal.
 
@@ -675,3 +705,7 @@ of the `impl_prs` entries tagged with the iteration whose `status` is `merged`
 (none on a review-only start). Read the labels with `tf issue view <n>`. If the
 human says to go on, continue at rule 3, and do not ask again at rule 6;
 otherwise the loop ends (Phase 4).
+
+A backlog run has no cycle, so its own check counts the Issues filed in a batch's
+PR rounds (workflow rules, *Backlog run*, *Stops*). What it parks and what still
+stops it is stated there.

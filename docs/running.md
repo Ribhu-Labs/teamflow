@@ -80,6 +80,19 @@ works through the open Issues without being given their numbers. The rules are i
 - **What it still asks.** Plan approval follows `teamflow_auto_approve`
   ([setup.md](setup.md), "Plan approval"). At the default `low`, a batch with a
   higher severity or a sensitive file waits for you.
+- **What it parks.** Where another run would escalate to you or wait (a fifth
+  round without a merge, a disputed finding, a refused command, for example), this
+  one leaves the PR open, writes the reason on the Issue, leaves out what depends
+  on it, and goes on. The report lists everything parked and what you can do.
+- **What still stops it.** A critical security problem, a batch that filed more
+  `severity:high` Issues than it closed, and a broken setup. An interrupted run
+  does not go on by itself either: it stops and asks (**Restart**, below).
+- **Leftover worktrees.** You are not asked. If every PR of the run was reviewed
+  and merged, the manager runs `tf worktree --apply`; otherwise it keeps the
+  leftovers and lists them. `--apply` also deletes the ignored files in the
+  worktrees it removes, and it can remove the worktree of a finished agent that
+  another Claude Code session in this repository could still resume. So run no
+  other session there meanwhile if that matters to you.
 - **When it ends.** When each listed Issue has an outcome, with one report. That
   is not an empty backlog: undecided Issues stay open, and problems that reviews
   file on the way wait for the next run. The plugin update stays yours too.
@@ -147,8 +160,8 @@ it and it carries on (rule C, which is how `claude -p --resume <session id>
 "yes"` works). If a non-auto-approved iteration has an unconfirmed release,
 it asks you to confirm or skip the update (rule U). Otherwise it stops and
 asks what to do, showing the goal, the iteration, the recorded PRs and
-releases, `tf pr list` and the worktrees (rule D). Not run live, beyond the
-headless resume described below.
+releases, a backlog run's progress, `tf pr list` and the worktrees (rule D). Not
+run live, beyond the headless resume described below.
 
 **Headless (`claude -p`).** Run on 2026-11-03 with Claude Code 2.1.308,
 from a checkout of this branch: `--plugin-dir` for the checkout and for
