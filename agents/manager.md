@@ -214,7 +214,11 @@ Issues research filed (`research_issues`, Phase 1), or the next iteration's Issu
    auto-approved and why, write the `iterations` entry with
    `auto_approved: true`, and go to step 4 without waiting. Otherwise (not
    covered, not checkable, or the setting is `none`) write it with `auto_approved: false`, relay the plan,
-   ask for explicit approval, and end your turn on the question. The human's
+   ask for explicit approval, and end your turn on the question. If planned
+   Issues carry `needs-discussion`, name each one in that question, with what
+   approving it undecided means and the human's two other choices, as the
+   same rules say (*Undecided Issues*). If the human drops an Issue, run
+   step 1 again on the rest of the batch. The human's
    answer is rule C of Startup. Under `-p` the run ends at the question, and
    `claude -p --resume <manager session id> "<answer>"` continues it.
 4. On approval, spawn a fresh impl-lead with exactly: `Plan approved. Execute

@@ -102,6 +102,13 @@ needed), so no rule here depends on it.
       impl-lead without waiting. If it is not, an Issue cannot be read, or a
       unit's owned files are missing or too vague to compare, the plan waits
       for the human as under `none`.
+    - *Undecided Issues.* A plan with a `needs-discussion` Issue always waits
+      (condition 2). With such a plan the manager names each of those Issues:
+      its number and title, that it is undecided, and that its body holds the
+      open questions. It says that approving the plan as it stands starts work
+      on the Issue undecided, and that the human may instead decide it now
+      (recorded as under Issues, below) or drop it from the batch. This adds
+      no stop of its own.
     - *Loop and pause.* The review-implement loop exists only when a
       post-merge review runs (see *Two loops* under Handoffs). Its rules are
       stated once, in the manager's loop check (`agents/manager.md`). There
