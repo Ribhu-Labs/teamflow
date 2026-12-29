@@ -141,7 +141,9 @@ on the sensitive file list (among others `.claude/`, `.github/`,
 `scripts/gate.sh`, `agents/`, `skills/` and `bin/`). An Issue with no
 `severity:` label does not by itself make the plan wait: before planning, a
 research-lead gives it one, says so in a comment that starts `Severity set by
-research: <level>`, and that level counts like any other. The plan waits for
+research: <level>`, and that level counts like any other. The exception is an
+Issue with no labels at all in a backlog run, which is neither rated nor planned
+(`skills/workflow/SKILL.md`, *Backlog run*). The plan waits for
 you at every value when an Issue still has no `severity:` label after that,
 has more than one, or carries `needs-discussion`; `none` makes every plan
 wait. The rules, the full list and what still reaches you are in the workflow
@@ -161,7 +163,8 @@ it:
   severity no longer holds any plan back.
 - **Agents rate your unlabelled Issues too, also at the default.** At `low`, an
   Issue you filed without a severity that research rates `low`, in a plan that
-  touches no sensitive file, is worked on without your approval. The manager
+  touches no sensitive file, is worked on without your approval (in a backlog
+  run, only if it has some other label). The manager
   tells you which severity was set, but does not wait for an answer. To keep
   such a plan waiting, give the Issue `needs-discussion` or a `severity:` label
   above the setting, or set `none`.
@@ -271,8 +274,8 @@ so every `tf` command that reads the config, exit 2 with `unknown key '...'`
 exception: it does not call `teamflow-config`, reading only `forge` from the
 file, so it does not exit 2 on a removed key (it does exit 2 on invalid JSON).
 No iteration cap remains, by a human decision. Each PR has its own loop
-(implement, then review and rework rounds until it merges or is escalated at
-five rounds); the review-implement loop runs only after a post-merge review
+(implement, then review and rework rounds until it merges or is escalated, in a
+backlog run parked, at five rounds); the review-implement loop runs only after a post-merge review
 you asked for. When that loop ends or pauses is in the manager's loop check
 (`agents/manager.md`); these rules have not been run live. Post-merge review
 has no config key: it is off unless you ask (#258 D6).
