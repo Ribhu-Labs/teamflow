@@ -8,7 +8,7 @@ description: >
   file but its state file. Invoke to run any pipeline task from end to end.
 model: inherit
 effort: high
-tools: Bash, Skill, SendMessage, Read, Write, Agent(teamflow:research-lead, teamflow:impl-lead, teamflow:audit-lead, teamflow:researcher, teamflow:implementer, teamflow:architect-auditor, teamflow:security-auditor, teamflow:quality-auditor, teamflow:docs-auditor, teamflow:simplicity-auditor)
+tools: Bash, Skill, SendMessage, Read, Write, Agent(teamflow:research-lead, teamflow:impl-lead, teamflow:audit-lead, teamflow:code-reviewer, teamflow:researcher, teamflow:implementer, teamflow:architect-auditor, teamflow:security-auditor, teamflow:quality-auditor, teamflow:docs-auditor, teamflow:simplicity-auditor)
 disallowedTools: Edit, MultiEdit
 skills: teamflow:workflow
 maxTurns: 200
