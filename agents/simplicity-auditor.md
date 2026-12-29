@@ -2,7 +2,8 @@
 name: simplicity-auditor
 description: >
   Read-only simplicity and complexity auditor using ponytail. Spawned by
-  audit-lead, per PR before it merges (per-PR mode) and, when the human asks
+  audit-lead, in an audit round of a PR before it merges (per-PR mode) and, when
+  the human asks
   for a post-merge review, to audit for over-engineering, unnecessary
   abstractions, bloated dependencies, and existing ponytail debt markers.
   Never invoked directly by the human — invoke audit-lead instead.
@@ -38,10 +39,10 @@ mode (below).
    the change, then read the PR's diff (`tf pr diff <N>`). Review the whole
    head from your perspective (your lens, above), every round, never only what
    changed since an earlier round.
-4. Checks that are yours alone, taken over from the retired code-reviewer
-   (workflow rules, Teams); no other specialist makes them:
-   None: items a to f of its checklist belong to the architect, quality,
-   docs and security auditors.
+4. Checks that are yours alone in an audit round (workflow rules, Teams); no
+   other specialist makes them:
+   None: items a to f belong to the architect, quality, docs and security
+   auditors.
 5. You never run `tf pr review`, `tf pr merge`, `tf pr claim` or `tf pr
    release`, and you do not file Issues. audit-lead alone claims, records
    the one verdict per head and merges (workflow rules, Review and merge):

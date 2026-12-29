@@ -89,7 +89,8 @@ scope.
    that tool, since plain final text is not delivered): PR number, Issues closed,
    gate result, any caveats. You never spawn a reviewer and never merge or arm
    auto-merge (`tf pr create` arms nothing): the manager
-   spawns audit-lead, whose APPROVE arms auto-merge or leads to a merge.
+   spawns the reviewer of each round (the code reviewer, or audit-lead in an
+   audit round), whose APPROVE arms auto-merge or leads to a merge.
 7. If the reviewer requests changes, impl-lead resumes you with the
    findings. Fix every `blocker` and `major` on the same branch (check each
    suggested fix before adopting it), re-run the gate, run step 3 on what the
