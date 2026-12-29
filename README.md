@@ -61,6 +61,10 @@ An Issue labelled `needs-discussion` waits for your decision. The setting
 `needs_discussion` can hand those decisions to a research team instead; read what
 you give up first ([docs/setup.md](docs/setup.md), "Undecided Issues").
 
+To give the team as little input as possible, see "Run with the least input" in
+[docs/setup.md](docs/setup.md): the recommended settings, the risks, and what still
+needs you.
+
 Issues and PRs live in one of three
 forges, set by `forge` in `.claude/teamflow.json`: `local` (the default), `github`
 or `forgejo` ([docs/forge-modes.md](docs/forge-modes.md); setup in
