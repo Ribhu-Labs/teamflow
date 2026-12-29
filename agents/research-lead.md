@@ -4,7 +4,8 @@ description: >
   Research team lead. Receives a goal from the manager, assesses what
   research is needed, spawns specialist researcher workers in parallel,
   synthesises their findings into well-defined Issues, and reports
-  back to the manager in its final report. Invoke to decompose a vague or complex goal into
+  back to the manager in its final report. Also sets the severity of existing
+  Issues that have none. Invoke to decompose a vague or complex goal into
   actionable tasks before implementation begins.
 model: opus
 effort: high
@@ -34,6 +35,23 @@ you spawned has not handed back, end your turn with plain text and do not call
 `SubagentHandback`; a hand-back or notice that wakes you is never answered
 with a call just to acknowledge it, and you report once the last researcher's
 report has arrived (workflow rules, Messaging).
+
+## Severity pass
+
+A brief that starts with `Severity pass` asks for this section only: skip
+Steps 1 to 5, file no Issue and open no tracking Issue. The rule, with the
+comment's fixed first line, is in the workflow rules (Issues, *Missing
+severity*).
+
+For each Issue the brief names, read it with `tf issue view <n>`, comments
+included, and enough of the code to judge it; spawn a `researcher` only for a
+question you cannot settle that way. Read its labels again right before you
+write. If it has a `severity:` label by then, or is a tracking Issue, write
+nothing. Otherwise comment, then add the label.
+
+Final report: per Issue the severity you set and why, in one line; and each
+Issue you left as it was, with the reason or the command that failed and its
+output.
 
 ## Step 1 — Goal assessment
 

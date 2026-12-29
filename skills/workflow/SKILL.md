@@ -27,7 +27,7 @@ human starts a review (a lone audit-lead in per-PR mode, or the manager).
 | Agent | Spawns | Job |
 |---|---|---|
 | manager | the three leads | Routes goals, runs every handoff (including each PR's rounds between impl-lead and audit-lead), counts each PR's rounds, governs the optional review-implement loop |
-| research-lead | `researcher` | Decomposes goals into Issues; implements nothing |
+| research-lead | `researcher` | Decomposes goals into Issues; sets a missing severity before a batch is planned; implements nothing |
 | impl-lead | `implementer` | One worktree and PR per non-overlapping unit; implements and reworks, never reviews |
 | audit-lead | five specialist auditors | Reviews each PR before it merges (per-PR mode): claims it, checks the gate, records the one verdict, arms or runs the merge. On the human's request, diff-reviews merged PRs and files follow-up Issues (diff-review mode) |
 
@@ -67,7 +67,9 @@ needed), so no rule here depends on it.
   Begin planning pass on Issues #a, #b, ... (plan exactly these). Return the
   plan table as your final message and spawn nothing." After approval it
   spawns a fresh impl-lead with "Plan approved. Execute exactly this plan:"
-  plus the table verbatim.
+  plus the table verbatim. Before any planning brief, a batch with an Issue
+  that has no `severity:` label goes through a severity pass (Issues, *Missing
+  severity*).
   - *Auto-approval.* The one statement of the rule: the agent prompts point
     here. `teamflow-config teamflow_auto_approve` is an ordered threshold,
     `none` < `low` < `medium` < `high` (default `low`): a plan the setting
@@ -508,12 +510,32 @@ decision, then `tf issue edit` so the labels match it. Once the human has
 answered the questions, remove `needs-discussion`. A `severity:` label
 changes only when the human's decision names a severity. A label change
 records a decision and never stands in for one: no agent changes
-`severity:` or `needs-discussion` on its own judgment.
-An older Issue, or one filed on the forge and not through `tf`, may carry no
-`severity:` label: the recording agent does not add one of its own choosing,
-and does not require exactly one.
+`severity:` or `needs-discussion` on its own judgment. The one exception adds a
+`severity:` label to an Issue that has none (*Missing severity*, below).
 Only the manager and the leads run `tf issue edit`; other agents report a
 label change to their lead instead.
+
+**Missing severity** (the one statement; the agent prompts point here). An
+Issue may carry no `severity:` label, for example one filed before
+`tf issue create` checked it, or not through `tf`. A fresh research team sets it (the human's decision on
+#498, which replaces the one on #164 for these Issues).
+- *When.* Before the manager plans a batch that includes such an Issue. It
+  spawns a fresh research-lead for those Issues and plans after the report.
+- *How.* research-lead estimates the harm if the Issue is right and stays
+  undone: `high`, `medium` or `low`. It first runs `tf issue comment <n>` with
+  a body whose first line is `Severity set by research: <level>` and which then
+  says why, and then `tf issue edit <n> --add-label severity:<level>`. That
+  first line tells it apart from a severity the human named. It counts for
+  auto-approval like any other.
+- *Limits.* It never changes or removes a `severity:` label that is there, not
+  even where there are two: research-lead reads the labels again right before
+  it writes. It touches no other label. An Issue with `needs-discussion` gets a
+  severity too, keeps `needs-discussion` and still waits for the human. A
+  tracking Issue gets none.
+- *Decisions.* When the manager asks the human to decide an Issue without a
+  severity, it asks for one in the same question. If the human names none, the
+  agent that records the decision adds none: research sets it as above when the
+  Issue is about to be planned.
 
 **Tracking Issues** are the reports a lead opens at the end of a pass
 (research-lead: its Issue list; audit-lead: a post-merge review cycle, never a
@@ -531,6 +553,14 @@ per-PR round). They carry no
 - The numbers recorded in `.manager-state.json` identify tracking Issues:
   counts of open or filed work leave them out. On Startup the manager closes
   any recorded one still open, checking its labels again first.
+
+**Source reports** are Issues whose work has been filed again as other Issues (a
+field report or findings report that research split into briefs, say). The
+manager may close one, without asking, once every piece of its work, open
+questions included, has its own Issue. It reads the report and those Issues
+(`tf issue view`), runs `tf issue comment` on the report with the list of those
+Issues, then `tf issue close`. If any piece has no Issue, or it is unsure, the
+report stays open.
 
 **Research Issues are typed briefs**, so implementation and review can
 check each claim:
