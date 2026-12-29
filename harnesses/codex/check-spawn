@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""Codex PreToolUse hook: the teamflow spawn table, plus read-only roles.
+
+Codex has no per-role tool allowlist or sandbox, so this hook does both jobs
+that agent frontmatter and hooks/check-spawn do on Claude Code:
+
+- spawn_agent: the caller's agent_type may spawn only what the spawn table in
+  hooks/check-spawn allows. The root session has no agent_type; it is the
+  manager, started by teamflow-codex.
+- apply_patch, as a tool or run through the shell: only the manager (its
+  state file) and implementer may edit.
+
+Exit 0 with a deny decision on stdout blocks the call; input we cannot trust
+blocks too (exit 2). Other shell writes are not caught: like Bash on Claude
+Code, that limit is prompt-only.
+"""
+import importlib.machinery
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+_loader = importlib.machinery.SourceFileLoader("check_spawn", str(ROOT / "hooks" / "check-spawn"))
+_spec = importlib.util.spec_from_loader("check_spawn", _loader)
+_claude = importlib.util.module_from_spec(_spec)
+_loader.exec_module(_claude)
+ALLOWED = _claude.ALLOWED  # one spawn table for both harnesses
+WRITERS = ("manager", "implementer")
+
+
+def deny(reason):
+    print(json.dumps({"hookSpecificOutput": {
+        "hookEventName": "PreToolUse",
+        "permissionDecision": "deny",
+        "permissionDecisionReason": reason,
+    }}))
+    return 0
+
+
+def main():
+    try:
+        event = json.load(sys.stdin)
+        if not isinstance(event, dict):
+            raise ValueError("not a JSON object")
+    except ValueError as e:
+        print(f"check-spawn: cannot read the hook input ({e}); blocking the call.", file=sys.stderr)
+        return 2
+
+    caller = event.get("agent_type") or "manager"
+    tool = event.get("tool_name")
+    tool_input = event.get("tool_input")
+    if not isinstance(tool, str):
+        print("check-spawn: hook input has no tool_name; blocking the call.", file=sys.stderr)
+        return 2
+
+    # V2 may prefix the name with its tool namespace, so match the suffix.
+    if tool.endswith("spawn_agent") or tool == "Agent":
+        requested = tool_input.get("agent_type") if isinstance(tool_input, dict) else None
+        allowed = ALLOWED.get(caller, ())
+        if requested in allowed:
+            return 0
+        return deny(f"{caller} may not spawn {requested!r}. "
+                    f"It may spawn: {', '.join(allowed) if allowed else 'nothing'}.")
+    # Models without Codex metadata get no apply_patch tool and run it through the shell.
+    command = tool_input.get("command") if isinstance(tool_input, dict) else None
+    patching = tool == "apply_patch" or (tool == "Bash" and "apply_patch" in str(command))
+    if patching and caller not in WRITERS:
+        return deny(f"{caller} is read-only in teamflow and may not edit files.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
