@@ -696,6 +696,10 @@ class GitHubFlow(unittest.TestCase):
         self.ok("pr", "checkout", "2", cwd=self.rev)
         return git("rev-parse", "HEAD", cwd=self.rev)
 
+    def seed_labels(self, *names):
+        """Labels the repository has; the Issue or PR that made the state file comes first."""
+        self.state.write_text(json.dumps({**self.gh_state(), "labels": list(names)}))
+
     def test_issue_view_prints_without_a_terminal(self):
         self.assertEqual(self.ok("mode").strip(), "github")
         self.ok("issue", "create", "--title", "Bug", "--body", "It breaks.", "--label", "type:bug", "--label", "severity:low")
@@ -736,6 +740,7 @@ class GitHubFlow(unittest.TestCase):
     def test_issue_edit_labels(self):
         self.ok("issue", "create", "--title", "Bug", "--body", "It breaks.",
                 "--label", "needs-discussion", "--label", "severity:medium")
+        self.seed_labels("needs-discussion", "severity:medium", "severity:low")
         self.ok("issue", "edit", "1", "--remove-label", "needs-discussion", "--remove-label", "severity:medium",
                 "--add-label", "severity:low")
         self.assertIn("labels: severity:low\n", self.ok("issue", "view", "1"))
@@ -751,8 +756,22 @@ class GitHubFlow(unittest.TestCase):
         self.assertIn("labels: severity:low\n", self.ok("issue", "view", "1"))  # nothing changed
         self.assertEqual(list(self.gh_state()["issues"]), ["1"])  # the bad create made no Issue
 
+    def test_issue_edit_removes_nothing_when_a_label_cannot_be_added(self):
+        # #501: gh adds and removes independently, so one call would drop needs-discussion though the add failed
+        self.ok("issue", "create", "--title", "Bug", "--body", "b", "--label", "needs-discussion", "--label", "severity:low")
+        self.seed_labels("needs-discussion", "severity:low")  # adopted before the label existed
+        edit = ("issue", "edit", "1", "--remove-label", "needs-discussion", "--add-label", "decided-by-research")
+        self.assertIn("'decided-by-research' not found", self.code(1, *edit))
+        self.assertIn("\nlabels: needs-discussion, severity:low\n", self.ok("issue", "view", "1"))
+        self.seed_labels("needs-discussion", "severity:low", "decided-by-research")
+        self.assertEqual(self.ok(*edit), "#1: labels: severity:low, decided-by-research\n")
+        # the removal fails after the add: exit 1, and the Issue keeps both
+        self.assertIn("'nope' not found", self.code(1, "issue", "edit", "1", "--add-label", "needs-discussion", "--remove-label", "nope"))
+        self.assertIn("\nlabels: severity:low, decided-by-research, needs-discussion\n", self.ok("issue", "view", "1"))
+
     def test_issue_edit_matches_local_mode(self):
         self.open_pr()  # Issue #1, PR #2
+        self.seed_labels("severity:low", "a", "b")
         # prints the labels read back after the edit, as local mode does
         out = self.ok("issue", "edit", "1", "--add-label", "a", "--add-label", "b", "--remove-label", "severity:low")
         self.assertEqual(out.strip(), "#1: labels: a, b")
@@ -1516,6 +1535,12 @@ class ForgejoFlow(unittest.TestCase):
         self.assertIn("severity:low", self.code(1, "issue", "create", "--title", "T", "--label", "a", "--label", "severity:low", "--body", "B"))
         self.assertEqual(self.ok("issue", "list").strip(), "#1\tT\ta\t2025-12-01T09:00:00+01:00")
         self.assertIn("severity:low", self.code(1, "issue", "edit", "1", "--add-label", "severity:low"))
+
+    def test_issue_edit_removes_nothing_when_a_label_cannot_be_added(self):
+        self.seed_labels("needs-discussion", "severity:low")
+        self.ok("issue", "create", "--title", "T", "--body", "B", "--label", "needs-discussion", "--label", "severity:low")
+        self.assertIn("decided-by-research", self.code(1, "issue", "edit", "1", "--remove-label", "needs-discussion", "--add-label", "decided-by-research"))
+        self.assertIn("\nlabels: needs-discussion, severity:low\n", self.ok("issue", "view", "1"))
 
     def test_a_token_with_a_line_break_is_exit_2_and_never_printed(self):
         for token in (FORGEJO_TOKEN + "\n", FORGEJO_TOKEN + "\r\n", FORGEJO_TOKEN[:3] + "\n" + FORGEJO_TOKEN[3:]):

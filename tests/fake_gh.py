@@ -35,6 +35,9 @@ the contexts of "rule_contexts", else `gate` and `teamflow/code-review` when "re
 "run_logs" maps a run id to the text `run view <id> --log-failed` prints ("run_log_error" makes it fail with an HTTP 502).
 An Issue's "createdAt" is set when it is created, and its "comments" have the form of a PR's (below). `issue list` and `issue view` answer only the `--json` fields asked for, and
 `issue list --state open|closed|all` filters by the Issue's "state".
+"labels" are the repository's label names. `issue edit` adds and removes independently, as gh 2.108.0 does (read in its source,
+pkg/cmd/pr/shared/editable_http.go, not run here): a side that names a label not in "labels" changes nothing and makes the call
+exit 1, while the other side still takes effect. Real gh matches names without case; this fake is exact. `issue create` checks no label.
 A PR's "comments" key is its list of comments, as gh prints them (`author.login`, `createdAt`, `body`); `pr view --json reviews`
 answers the reviews made by `pr review`. `pr list --state open|closed|merged|all` filters by the PR's "state".
 "read_fault" maps "view" (`pr view`) or "status" (the commit status read) to {"after": n, "mode": "error" | "garbage"}:
@@ -146,10 +149,13 @@ def main():
             save(state)
         elif verb == "edit":
             i = state["issues"][rest[0]]
-            drop = opt(rest, "--remove-label", many=True)
-            i["labels"] = [l for l in i["labels"] if l not in drop] + \
-                [l for l in opt(rest, "--add-label", many=True) if l not in i["labels"]]
+            add, drop = (opt(rest, flag, many=True) for flag in ("--add-label", "--remove-label"))
+            unknown = {side: [l for l in names if l not in state.get("labels", [])] for side, names in (("add", add), ("drop", drop))}
+            i["labels"] = [l for l in i["labels"] if unknown["drop"] or l not in drop] + \
+                [l for l in add if not unknown["add"] and l not in i["labels"]]
             save(state)
+            if missing := unknown["add"] + unknown["drop"]:
+                sys.exit(f"failed to update https://github.com/me/repo/issues/{rest[0]}: '{missing[0]}' not found")
         elif verb == "close":
             state["issues"][rest[0]]["state"] = "CLOSED"
             save(state)

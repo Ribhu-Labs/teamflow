@@ -681,8 +681,10 @@ class GitHub:
             raise
         if "pull_request" in found:
             raise Refused(f"#{n} is a PR, not an Issue")
-        self.gh("issue", "edit", str(n), *[a for l in add for a in ("--add-label", l)],
-                *[a for l in remove for a in ("--remove-label", l)])
+        # Two calls, add first: one `gh issue edit` runs both at once and removes even when the add fails (read in gh 2.108.0's source).
+        for flag, names in (("--add-label", add), ("--remove-label", remove)):
+            if names:
+                self.gh("issue", "edit", str(n), *[a for l in names for a in (flag, l)])
         labels = json.loads(self.gh("issue", "view", str(n), "--json", "labels"))["labels"]
         print(f"#{n}: labels: {', '.join(l['name'] for l in labels) or '-'}")
 
