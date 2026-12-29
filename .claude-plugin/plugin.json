@@ -1,6 +1,6 @@
 {
   "name": "teamflow",
-  "version": "0.39.0",
+  "version": "0.40.0",
   "description": "A research, implementation and review agent pipeline in which one code reviewer reviews every PR before it merges, an audit team of five specialists takes over that review on request or for a PR that closes a high-severity Issue, and a post-merge review is optional",
   "author": {
     "name": "Ashish Kansara"
