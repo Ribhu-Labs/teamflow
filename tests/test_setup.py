@@ -177,6 +177,21 @@ class Setup(unittest.TestCase):
         self.assertEqual(len(json.loads(self.state.read_text())["rulesets"]), 1)
         self.assertNotIn("create", out)
 
+    def test_an_adopted_repository_gets_the_decided_by_research_label_on_the_next_apply(self):
+        # a repository set up before #501 has every other label
+        older = ["severity:high", "severity:medium", "severity:low", "needs-discussion", "area:architecture", "area:security", "area:quality",
+                 "area:docs", "area:simplicity", "area:research", "type:feature", "type:bug", "type:task"]
+        self.github_repo()
+        env = self.fake_gh_env(labels=list(older))
+        self.assertIn("would create label decided-by-research", self.tf("--forge", "github", env=env))
+        self.tf("--forge", "github", "--apply", env=env)
+        self.assertEqual(json.loads(self.state.read_text())["labels"], older + ["decided-by-research"])
+        git("remote", "remove", "origin", cwd=self.repo)
+        shutil.rmtree(self.repo / ".claude")
+        env = self.forgejo_repo(labels=list(older))
+        self.tf("--forge", "forgejo", "--url", self.url, "--apply", env=env)
+        self.assertEqual(self.posts("/labels"), [{"name": "decided-by-research", "color": "#ededed"}])
+
     def test_rulesets_unavailable_is_reported_not_fatal(self):
         self.github_repo()
         out = self.tf("--forge", "github", "--apply",

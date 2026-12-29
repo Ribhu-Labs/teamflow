@@ -33,7 +33,7 @@ The rules API (`repos/<slug>/rules/branches/<base>`, read-only) answers with a `
 the contexts of "rule_contexts", else `gate` and `teamflow/code-review` when "required" is set, else no rules;
 "rules_error" makes it fail with an HTTP 500. The answer's shape follows one real call on this repository.
 "run_logs" maps a run id to the text `run view <id> --log-failed` prints ("run_log_error" makes it fail with an HTTP 502).
-An Issue's "createdAt" is set when it is created. `issue list` and `issue view` answer only the `--json` fields asked for, and
+An Issue's "createdAt" is set when it is created, and its "comments" have the form of a PR's (below). `issue list` and `issue view` answer only the `--json` fields asked for, and
 `issue list --state open|closed|all` filters by the Issue's "state".
 A PR's "comments" key is its list of comments, as gh prints them (`author.login`, `createdAt`, `body`); `pr view --json reviews`
 answers the reviews made by `pr review`. `pr list --state open|closed|merged|all` filters by the PR's "state".
@@ -141,7 +141,8 @@ def main():
         elif verb == "view":
             print(json.dumps(issue_json(state, rest[0], rest)))
         elif verb == "comment":
-            state["issues"][rest[0]]["comments"].append({"createdAt": "2026-01-01T00:00:00Z", "body": opt(rest, "--body")})
+            state["issues"][rest[0]]["comments"].append({"createdAt": "2026-01-01T00:00:00Z", "body": opt(rest, "--body"),
+                                                         "author": {"login": "fake"}})
             save(state)
         elif verb == "edit":
             i = state["issues"][rest[0]]
