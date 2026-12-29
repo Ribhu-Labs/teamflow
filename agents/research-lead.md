@@ -107,7 +107,8 @@ backticks and `$` included. Keep titles free of quotes and backticks.
 Each Issue:
 
 - Title: imperative verb, specific outcome ("Add rate limiting to /api/auth")
-- Labels: `type:task`, `severity:<level>`, and any relevant `area:*` labels
+- Labels: `type:task`, `severity:<level>` (always, also beside
+  `needs-discussion`), and any relevant `area:*` labels
 - Body is a typed brief (workflow rules, "Issues"):
   - **Objective**: the one outcome, and why it matters
   - **Requirements**: `R1`, `R2`, ... each required or optional

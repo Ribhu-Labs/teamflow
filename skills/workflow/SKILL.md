@@ -485,8 +485,11 @@ teamflow depends on.
 Labels on work Issues (tracking Issues, below, carry none):
 `severity:high|medium|low`, `needs-discussion`,
 `area:architecture|security|quality|docs|simplicity|research`,
-`type:feature|bug|task`. Research Issues use `type:task`; review findings
-use their `area:` label. File with
+`type:feature|bug|task`. Every work Issue an agent files carries exactly one
+`severity:` label, also beside `needs-discussion`: `tf issue create` refuses
+(exit 2) a set with any label listed here and not exactly one severity.
+Research Issues use `type:task`; review findings use their `area:` label.
+File with
 ```bash
 tf issue create --title '<one line>' --label <l> [--label <l>] --body-file - <<'EOF'
 <the Issue body>
@@ -502,12 +505,13 @@ Relabel with `tf issue edit <n> [--add-label <l> ...] [--remove-label <l> ...]`.
 When a human decides an Issue (for example a `needs-discussion` finding),
 the agent that records the decision runs `tf issue comment` with the
 decision, then `tf issue edit` so the labels match it. Once the human has
-answered the questions, remove `needs-discussion`. A `needs-discussion`
-Issue may carry no `severity:` label: the recording agent does not add one
-of its own choosing, and does not require exactly one. A `severity:` label
+answered the questions, remove `needs-discussion`. A `severity:` label
 changes only when the human's decision names a severity. A label change
 records a decision and never stands in for one: no agent changes
 `severity:` or `needs-discussion` on its own judgment.
+An older Issue, or one filed on the forge and not through `tf`, may carry no
+`severity:` label: the recording agent does not add one of its own choosing,
+and does not require exactly one.
 Only the manager and the leads run `tf issue edit`; other agents report a
 label change to their lead instead.
 
@@ -568,10 +572,19 @@ yet. A verdict is `APPROVE` only with zero `blocker` and zero `major`
 findings and a green gate.
 
 *As an Issue*: a problem outside the PR's diff, found in per-PR mode, and
-every finding of diff-review mode. Severity: high / medium / low /
-needs-discussion, grounded in a documented convention or a clear correctness
-defect; location; finding / task; convention violated (the specific rule, or
-needs-discussion). In per-PR mode audit-lead files these Issues once, after
+every finding of diff-review mode. It answers two questions, one label each:
+- *Severity*: `high`, `medium` or `low`, always exactly one, grounded in a
+  documented convention or a clear correctness defect.
+- *Needs the human's decision*: yes or no. Yes adds `needs-discussion` beside
+  the severity, never instead of it. A finding that neither a documented
+  convention nor a clear defect grounds is a yes, and its severity is the
+  reviewer's estimate of the harm if the finding is right. The Issue body says
+  that it is an estimate. The human's decision can name another severity; if it
+  names none, the estimate stays, and once `needs-discussion` is removed it
+  counts for auto-approval like any other.
+
+It also states the location, the finding / task, and the convention violated
+(the specific rule, or that none is documented). In per-PR mode audit-lead files these Issues once, after
 merging the specialists' duplicates. The duplicate rule below applies across
 rounds and across concurrent PRs: if an open Issue has the same file:line and
 defect type, audit-lead comments on it instead of filing again.

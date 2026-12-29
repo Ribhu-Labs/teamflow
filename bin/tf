@@ -11,6 +11,7 @@
     tf issue comment N (--body B | --body-file F)   # F may be - for stdin
     tf issue edit N [--add-label L ...] [--remove-label L ...]   # at least one flag
     # a label is non-empty, printable, with no comma, on create and edit (else exit 2)
+    # create: with a severity:, area:, type: or needs-discussion label, exactly one of severity:high, severity:medium, severity:low (else exit 2)
     tf issue close N
     tf pr create --title T (--body B | --body-file F) [--base B]   # F may be - for stdin
     tf pr edit N [--title T] [--body B | --body-file F]   # F may be - for stdin; at least one flag; refused while claimed or approved
@@ -1553,6 +1554,17 @@ def check_labels(labels):
     return labels
 
 
+def create_labels(labels):
+    # No label is a tracking Issue. A teamflow label makes it work, which needs one severity (#497): `severity:x` or a repeated label is not one.
+    check_labels(labels)
+    severity = [l for l in labels if l.startswith("severity:")]
+    work = severity or "needs-discussion" in labels or any(l.startswith(("area:", "type:")) for l in labels)
+    if work and (len(severity) != 1 or severity[0] not in LABELS):
+        raise SetupError("a work Issue needs exactly one severity label (severity:high, severity:medium or severity:low), "
+                         f"got {', '.join(severity) or 'none'}; only a tracking Issue, with no severity:, area:, type: or needs-discussion label, goes without")
+    return labels
+
+
 def edit_labels(a):
     if not (a.add_label or a.remove_label):
         raise SetupError("issue edit needs --add-label or --remove-label")
@@ -1637,7 +1649,7 @@ def main():
         if a.noun == "mode":
             print(f.cfg["forge"])
         elif a.noun == "issue":
-            {"create": lambda: f.issue_create(check_title(a.title), body(a), check_labels(a.label)),
+            {"create": lambda: f.issue_create(check_title(a.title), body(a), create_labels(a.label)),
              "list": lambda: f.issue_list(a.label, a.state),
              "view": lambda: f.issue_view(a.n),
              "comment": lambda: f.issue_comment(a.n, body(a)),
