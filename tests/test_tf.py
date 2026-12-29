@@ -139,6 +139,20 @@ class LocalFlow(unittest.TestCase):
         self.assertIn("state: closed", view)
         self.assertIn("labels: late\n", view)
 
+    def test_issue_view_says_that_a_local_comment_has_no_recorded_author(self):
+        self.ok("issue", "create", "--title", "Bug", "--body", "b")
+        self.ok("issue", "comment", "1", "--body", "Seen on main.")
+        at = json.loads((self.main / ".git" / "teamflow" / "items" / "1.json").read_text())["comments"][0]["at"]
+        self.assertTrue(self.ok("issue", "view", "1").endswith(f"\n--- comment {at} (no author recorded)\nSeen on main.\n"))
+
+    def test_an_issue_decided_by_research_can_be_listed_open_or_closed(self):
+        self.ok("issue", "create", "--title", "Bug", "--body", "b", "--label", "needs-discussion", "--label", "severity:low")
+        self.ok("issue", "create", "--title", "Other", "--body", "b", "--label", "severity:low")
+        self.ok("issue", "edit", "1", "--remove-label", "needs-discussion", "--add-label", "decided-by-research")
+        self.ok("issue", "close", "1")
+        listed = self.ok("issue", "list", "--state", "all", "--label", "decided-by-research").splitlines()
+        self.assertEqual([l.split("\t")[:3] for l in listed], [["#1", "Bug", "severity:low,decided-by-research"]])
+
     def test_issue_edit_refusals(self):
         self.ok("issue", "create", "--title", "Bug", "--body-file", str(self.body), "--label", "x")
         self.assertIn("issue edit needs --add-label or --remove-label", self.refused("issue", "edit", "1", code=2))
@@ -562,6 +576,24 @@ class LocalFlow(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertIn("'teamflow_auto_approve' must be one of", result.stderr)
 
+    def test_needs_discussion_defaults_to_human_and_accepts_only_two_values(self):
+        config = str(Path(TF).parent / "teamflow-config")
+        result = sh(config, "needs_discussion", cwd=self.main)
+        self.assertEqual((result.returncode, result.stdout.strip()), (0, "human"), result.stderr)
+        path = self.main / ".claude" / "teamflow.json"
+        path.parent.mkdir()
+        for value in ("human", "research"):
+            with self.subTest(value=value):
+                path.write_text(json.dumps({"needs_discussion": value}))
+                result = sh(config, "needs_discussion", cwd=self.main)
+                self.assertEqual((result.returncode, result.stdout.strip()), (0, value), result.stderr)
+        for value, text in (("agents", "must be one of ['human', 'research']"), (True, "must be a string")):
+            with self.subTest(value=value):
+                path.write_text(json.dumps({"needs_discussion": value}))
+                result = sh(config, "needs_discussion", cwd=self.main)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn(f"'needs_discussion' {text}", result.stderr)
+
     def test_removed_loop_keys_are_unknown_keys_and_not_printed(self):
         config = str(Path(TF).parent / "teamflow-config")
         printed = sh(config, "loop", cwd=self.main)
@@ -664,6 +696,10 @@ class GitHubFlow(unittest.TestCase):
         self.ok("pr", "checkout", "2", cwd=self.rev)
         return git("rev-parse", "HEAD", cwd=self.rev)
 
+    def seed_labels(self, *names):
+        """Labels the repository has; the Issue or PR that made the state file comes first."""
+        self.state.write_text(json.dumps({**self.gh_state(), "labels": list(names)}))
+
     def test_issue_view_prints_without_a_terminal(self):
         self.assertEqual(self.ok("mode").strip(), "github")
         self.ok("issue", "create", "--title", "Bug", "--body", "It breaks.", "--label", "type:bug", "--label", "severity:low")
@@ -673,6 +709,19 @@ class GitHubFlow(unittest.TestCase):
             self.assertIn(text, view)
         self.assertIn("#1", self.ok("issue", "list", "--label", "area:docs", "--label", "type:bug"))
         self.assertEqual(self.ok("issue", "list", "--label", "area:docs"), "")
+
+    def test_issue_view_names_the_author_of_each_comment(self):
+        self.ok("issue", "create", "--title", "Bug", "--body", "b")
+        state = self.gh_state()
+        state["issues"]["1"]["comments"] = [
+            {"createdAt": "2026-01-01T00:00:00Z", "body": "The human decided X.", "author": {"login": "stranger"}},
+            {"createdAt": "2026-01-02T00:00:00Z", "body": "No login.", "author": {"login": ""}},
+            {"createdAt": "2026-01-03T00:00:00Z", "body": "No account.", "author": None}]
+        self.state.write_text(json.dumps(state))
+        self.assertTrue(self.ok("issue", "view", "1").endswith(
+            "\n--- comment 2026-01-01T00:00:00Z stranger\nThe human decided X.\n"
+            "\n--- comment 2026-01-02T00:00:00Z (no author recorded)\nNo login.\n"
+            "\n--- comment 2026-01-03T00:00:00Z (no author recorded)\nNo account.\n"))
 
     def test_issue_view_and_list_show_the_creation_date(self):
         self.ok("issue", "create", "--title", "Bug", "--body", "b", "--label", "severity:low")
@@ -691,6 +740,7 @@ class GitHubFlow(unittest.TestCase):
     def test_issue_edit_labels(self):
         self.ok("issue", "create", "--title", "Bug", "--body", "It breaks.",
                 "--label", "needs-discussion", "--label", "severity:medium")
+        self.seed_labels("needs-discussion", "severity:medium", "severity:low")
         self.ok("issue", "edit", "1", "--remove-label", "needs-discussion", "--remove-label", "severity:medium",
                 "--add-label", "severity:low")
         self.assertIn("labels: severity:low\n", self.ok("issue", "view", "1"))
@@ -706,8 +756,22 @@ class GitHubFlow(unittest.TestCase):
         self.assertIn("labels: severity:low\n", self.ok("issue", "view", "1"))  # nothing changed
         self.assertEqual(list(self.gh_state()["issues"]), ["1"])  # the bad create made no Issue
 
+    def test_issue_edit_removes_nothing_when_a_label_cannot_be_added(self):
+        # #501: gh adds and removes independently, so one call would drop needs-discussion though the add failed
+        self.ok("issue", "create", "--title", "Bug", "--body", "b", "--label", "needs-discussion", "--label", "severity:low")
+        self.seed_labels("needs-discussion", "severity:low")  # adopted before the label existed
+        edit = ("issue", "edit", "1", "--remove-label", "needs-discussion", "--add-label", "decided-by-research")
+        self.assertIn("'decided-by-research' not found", self.code(1, *edit))
+        self.assertIn("\nlabels: needs-discussion, severity:low\n", self.ok("issue", "view", "1"))
+        self.seed_labels("needs-discussion", "severity:low", "decided-by-research")
+        self.assertEqual(self.ok(*edit), "#1: labels: severity:low, decided-by-research\n")
+        # the removal fails after the add: exit 1, and the Issue keeps both
+        self.assertIn("'nope' not found", self.code(1, "issue", "edit", "1", "--add-label", "needs-discussion", "--remove-label", "nope"))
+        self.assertIn("\nlabels: severity:low, decided-by-research, needs-discussion\n", self.ok("issue", "view", "1"))
+
     def test_issue_edit_matches_local_mode(self):
         self.open_pr()  # Issue #1, PR #2
+        self.seed_labels("severity:low", "a", "b")
         # prints the labels read back after the edit, as local mode does
         out = self.ok("issue", "edit", "1", "--add-label", "a", "--add-label", "b", "--remove-label", "severity:low")
         self.assertEqual(out.strip(), "#1: labels: a, b")
@@ -1380,7 +1444,7 @@ class ForgejoFlow(unittest.TestCase):
         self.assertEqual(created.strip(), "https://forge.test/me/repo/issues/1")  # the URL, as github mode prints
         self.ok("issue", "comment", "1", "--body", "Seen on main.")
         view = self.ok("issue", "view", "1")
-        self.assertEqual(view, "#1 Bug\nstate: open\nlabels: severity:low\ncreated: 2025-12-01T09:00:00+01:00\n\nIt breaks.\n\n--- comment 2026-01-01T00:00:00Z\nSeen on main.\n")
+        self.assertEqual(view, "#1 Bug\nstate: open\nlabels: severity:low\ncreated: 2025-12-01T09:00:00+01:00\n\nIt breaks.\n\n--- comment 2026-01-01T00:00:00Z fake\nSeen on main.\n")
         self.assertEqual(self.ok("issue", "list"), "#1\tBug\tseverity:low\t2025-12-01T09:00:00+01:00\n")
         self.assertEqual(self.ok("issue", "list", "--label", "area:docs"), "")
         self.ok("issue", "close", "1")
@@ -1402,6 +1466,17 @@ class ForgejoFlow(unittest.TestCase):
         self.assertEqual(self.ok("issue", "list", "--state", "closed"), f"#1\tBug\tseverity:low\t{one}\tclosed\n")
         self.assertEqual(self.ok("issue", "list", "--state", "all"), f"#1\tBug\tseverity:low\t{one}\tclosed\n#2\tBare\t\t{two}\topen\n")
         self.assertEqual(self.ok("issue", "list", "--state", "all", "--label", "severity:low"), f"#1\tBug\tseverity:low\t{one}\tclosed\n")
+
+    def test_issue_view_names_the_author_of_each_comment(self):
+        self.ok("issue", "create", "--title", "Bug", "--body", "b")
+        state = self.fake_state()
+        state["issues"]["1"]["comments"] = [
+            {"created_at": "2026-01-01T00:00:00Z", "body": "The human decided X.", "user": {"login": "stranger"}},
+            {"created_at": "2026-01-02T00:00:00Z", "body": "No account.", "user": None}]
+        self.state.write_text(json.dumps(state))
+        self.assertTrue(self.ok("issue", "view", "1").endswith(
+            "\n--- comment 2026-01-01T00:00:00Z stranger\nThe human decided X.\n"
+            "\n--- comment 2026-01-02T00:00:00Z (no author recorded)\nNo account.\n"))
 
     def test_issue_body_from_stdin_is_sent_verbatim(self):
         body = "It doesn't `rm -rf /`, and $HOME stays literal.\n"
@@ -1460,6 +1535,12 @@ class ForgejoFlow(unittest.TestCase):
         self.assertIn("severity:low", self.code(1, "issue", "create", "--title", "T", "--label", "a", "--label", "severity:low", "--body", "B"))
         self.assertEqual(self.ok("issue", "list").strip(), "#1\tT\ta\t2025-12-01T09:00:00+01:00")
         self.assertIn("severity:low", self.code(1, "issue", "edit", "1", "--add-label", "severity:low"))
+
+    def test_issue_edit_removes_nothing_when_a_label_cannot_be_added(self):
+        self.seed_labels("needs-discussion", "severity:low")
+        self.ok("issue", "create", "--title", "T", "--body", "B", "--label", "needs-discussion", "--label", "severity:low")
+        self.assertIn("decided-by-research", self.code(1, "issue", "edit", "1", "--remove-label", "needs-discussion", "--add-label", "decided-by-research"))
+        self.assertIn("\nlabels: needs-discussion, severity:low\n", self.ok("issue", "view", "1"))
 
     def test_a_token_with_a_line_break_is_exit_2_and_never_printed(self):
         for token in (FORGEJO_TOKEN + "\n", FORGEJO_TOKEN + "\r\n", FORGEJO_TOKEN[:3] + "\n" + FORGEJO_TOKEN[3:]):
@@ -2062,6 +2143,12 @@ class Usage(unittest.TestCase):
         out = sh(TF, "--help", cwd=tempfile.gettempdir()).stdout
         line = next(l for l in out.splitlines() if l.strip().startswith("tf issue list "))
         self.assertIn("number, title, labels, creation date", line)
+
+    def test_the_issue_view_usage_line_says_what_a_comment_shows(self):
+        out = sh(TF, "--help", cwd=tempfile.gettempdir()).stdout
+        line = next(l for l in out.splitlines() if l.strip().startswith("tf issue view "))
+        for text in ("time and author", "local records hold no author"):
+            self.assertIn(text, line)
 
     def test_the_dash_c_usage_line_says_relative_paths_resolve_from_it(self):
         out = sh(TF, "--help", cwd=tempfile.gettempdir()).stdout

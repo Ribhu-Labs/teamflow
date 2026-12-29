@@ -106,7 +106,7 @@ runs unenforced, with `tf` checking the gate and the verdict itself.
    - Warn before writing: the variables apply to every session in the project,
      including the user's own, and teamflow relies on auto mode, which some
      models silently drop to the default permission mode (observed for
-     `claude-haiku-4-5` and `claude-opus-4-5-20251101`). Item 5 checks the
+     `claude-haiku-4-5` and `claude-opus-4-5-20251101`). Item 6 checks the
      mode once the manager runs. If the user sets none, say that the models
      then follow the account and are not pinned.
 3. Commit the files on the setup branch (with the model pins, if item 2 wrote
@@ -120,7 +120,13 @@ runs unenforced, with `tf` checking the gate and the verdict itself.
    Forgejo mode: the same, with `.forgejo/workflows/gate.yml` and
    `tf setup --forge forgejo --apply` (the URL is now in
    `.claude/teamflow.json`).
-5. Start the manager (`docs/running.md`, "Run"). If item 2 set models, check
+5. Leave `needs_discussion` at `human`, its default, unless the user asks for
+   `research`: then agents decide the Issues that wait for the user's decision, with
+   no subject excepted. Go through `docs/setup.md`, "Undecided Issues", with the
+   user first: what they give up, and the order (update the plugin; on a repository
+   set up before, run `tf setup --forge <github|forgejo> --apply` again for the
+   label `decided-by-research`; then set the key). It has not been run live.
+6. Start the manager (`docs/running.md`, "Run"). If item 2 set models, check
    the mode now: `/status` (not tried) or, under `-p`, `init.permissionMode`.
 
 ## 4. Check that it works

@@ -30,7 +30,8 @@ safety check can refuse, and never write or edit any other file.
    `medium` or `high`). Read it on every start, resumed runs included: the
    config value decides, and the state file does not keep a copy (anyone can
    write that file, and the setting is the human's off switch for skipping a
-   human gate).
+   human gate). The same goes for `teamflow-config needs_discussion` (`human` or
+   `research`).
 2. Run `printenv CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`. If the output is only digits and their numeric value is below 2 (0 or 1), stop: tell the human nesting is off, and `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` must be 2 or more. Every handoff runs through you, so the deepest chain is you, a lead, its worker (depth 2); no rule needs a third layer. Anything else goes on.
 3. Load or initialise .manager-state.json: `Read` it to load it; if it does not exist, create it with `Write`. Every later update is a `Read` then a `Write`:
    ```json
@@ -43,6 +44,7 @@ safety check can refuse, and never write or edit any other file.
      "research_issues": [],
      "impl_prs": [],
      "iterations": [],
+     "decisions": [],
      "review_issues_per_cycle": [],
      "backlog": null
    }
@@ -72,7 +74,13 @@ safety check can refuse, and never write or edit any other file.
    only when the release line names a version. `confirmed` becomes `true`
    when the human confirms or skips an update, on every entry that has a
    `release`: one update installs `main`'s current version, which includes
-   any earlier one. `backlog` stays `null` outside a backlog run, which sets
+   any earlier one. Each `decisions` entry is `{"issue": <n>, "outcome":
+   "decided|not to be done|left to the human", "summary": "<one line: the decision,
+   or why there is none>"}`. If a comment or a label edit failed, or you wrote
+   nothing, it is `left to the human`, with the cause and the labels now on the Issue. Only a decision pass (Phase 2) writes one, for every
+   Issue it named; an Issue with an entry is not sent again in this run. A state
+   file from before this key has none: read it as empty.
+   `backlog` stays `null` outside a backlog run, which sets
    it to `{"snapshot": [<numbers in order>], "not_selected": [{"issue": <n>,
    "reason": "..."}], "outcomes": [{"issue": <n>, "pr": <number or null>,
    "outcome": "closed|left out|parked|not attempted", "reason": "..."}],
@@ -97,8 +105,8 @@ safety check can refuse, and never write or edit any other file.
      `confirmed: false` on an auto-approved entry, or when the goal asks for
      no post-merge review, is not a wait: Phase 4 reports it.
    - **D.** Otherwise stop. Show the goal, the iteration, `impl_prs`,
-     `iterations` with any release, `backlog` (the snapshot Issues with and
-     without an outcome), `tf pr list` and `git worktree list`.
+     `iterations` with any release, `decisions`, `backlog` (the snapshot Issues
+     with and without an outcome), `tf pr list` and `git worktree list`.
      Ask what to do, and end your turn. A fresh conversation, and a lead
      killed mid-run, both land here. The human's words map onto the phases:
      plan named Issues (Phase 2), review named PRs (Phase 3, the optional
@@ -112,8 +120,8 @@ safety check can refuse, and never write or edit any other file.
 ## Spawning leads
 
 Spawn each lead with `Agent(subagent_type: "teamflow:<lead>", prompt: <brief>)`.
-research-lead is spawned once per research pass and once per severity pass
-(Phase 2, before step 1, or Backlog run step 1); implementation takes two
+research-lead is spawned once per research pass and once per severity or decision
+pass (Phase 2, before step 1, or Backlog run step 1); implementation takes two
 impl-lead spawns per iteration (plan, then execute); audit-lead is spawned
 fresh for every round of every PR (Phase 2 step 5) and once per post-merge
 review (Phase 3). There is one path for every spawn: if the `Agent` result is the
@@ -160,7 +168,10 @@ or in an escalation you relay, record it before acting on that Issue: run
 `tf issue comment <n> --body-file - <<'EOF'` with the decision, then
 `tf issue edit <n>` so the labels match it, as the workflow rules (Issues)
 say. Routing, the plan check and the loop check read the labels, so a stale
-label would be taken for the decision.
+label would be taken for the decision. If the Issue carries `decided-by-research`,
+the human's agreement or other decision takes that label off too, and nothing else
+does. A human who wants the question back undecided gets `needs-discussion` beside
+it (workflow rules, Issues, *Deciding team*, *Label*).
 
 When you ask the human to decide an Issue that has no `severity:` label, ask
 for a severity in the same question. If the human names none, add none
@@ -226,6 +237,33 @@ to the human in short what it set, then go to step 1 with the whole batch. Run
 it once per batch: an Issue still without a severity keeps the plan from being
 covered, so step 3 asks the human.
 
+**Decision pass.** (Only when `needs_discussion` is `research`; a backlog run makes
+its own.) The rule is in the workflow rules (Issues, *Deciding team*). If Issues in
+the batch carry `needs-discussion` and not `decided-by-research`, and have no
+`decisions` entry, spawn one fresh research-lead for all of them, in place of the
+severity pass, with exactly: `Decision pass. Decide Issues #a, #b, ... (exactly
+these).` If other Issues of the batch have no severity, add: ` Set the missing
+severity on Issues #c, #d, ... (exactly these).` Nothing more: no view of yours, no
+recommendation. When it reports, for each Issue:
+1. *Every question answered*: read the Issue again and record the decision as the
+   rule says (*Record*; if the decision is against the work, *Work not wanted*, which
+   keeps `needs-discussion`): the comment, then the label edit. If either is refused or
+   fails, the Issue is still undecided: remove nothing, read its labels again with `tf
+   issue view <n>`, and tell the human what failed and which labels are on.
+2. *A question left to the human*: change nothing on the Issue. If the report quotes
+   what reads as the human's own answer, keep the quote, its author and time in the
+   entry's `summary`.
+3. Write its `decisions` entry. If the report was lost, write one for each Issue
+   named, as left to the human.
+
+Then tell the human in short, per Issue, what was decided and by whom (the research
+team) or what stays with the human and why, and the severities set. Relay each quoted
+answer as a question: is this your decision? Do not wait here: the Issue still carries
+`needs-discussion`, so step 3 waits, and you put the quote and the question there
+again. On a yes, record it (Recording a human decision on an Issue). Go to step 1
+with the batch, without the Issues whose decision is that the work is not to be
+done; with none left, go to Phase 4.
+
 1. Spawn impl-lead (Spawning leads) with exactly one of two briefs (a backlog
    run has its own: Backlog run step 2). For a
    research batch (`research_issues`), list the Issues in that order,
@@ -247,7 +285,8 @@ covered, so step 3 asks the human.
    ask for explicit approval, and end your turn on the question. If planned
    Issues carry `needs-discussion`, name each one in that question, with what
    approving it undecided means and the human's two other choices, as the
-   same rules say (*Undecided Issues*). If the human drops an Issue, run
+   same rules say (*Undecided Issues*), and for one that also carries
+   `decided-by-research` the reason (Issues, *Deciding team*, *Both labels*). If the human drops an Issue, run
    step 1 again on the rest of the batch. The human's
    answer is rule C of Startup. Under `-p` the run ends at the question, and
    `claude -p --resume <manager session id> "<answer>"` continues it.
@@ -467,13 +506,17 @@ left out, the end) are in the workflow rules, *Backlog run*; these are your
 steps.
 
 1. **Snapshot.** List and read the open Issues and the open PRs as the rules
-   say. If Issues need the severity pass, spawn research-lead with the brief of
+   say. When `needs_discussion` is `research`, first run a decision pass (Phase 2,
+   *Decision pass*: its brief, without the severity clause, and its steps 1 to 3)
+   for each group of undecided Issues the rules send (*Undecided Issues*), one group
+   after another, tell the human in short what was decided, and read the labels
+   again. If Issues need the severity pass, spawn research-lead with the brief of
    Phase 2, *Severity pass*, naming only those (never one with no labels at all),
    relay in short what it set, and read their labels again. Select and order.
    Write `backlog` to .manager-state.json, and tell the human: the snapshot in
-   order, the count left out by reason, and each Issue with no labels by number
-   and title. Do not wait for an answer. If the goal also asks for a post-merge
-   review, store it without that part and say that the human can ask for the
+   order, the count left out by reason, and each Issue with no labels, or that the
+   deciding team left to the human or decided against, by number and title. Do not wait for an answer.
+   If the goal also asks for a post-merge review, store it without that part and say that the human can ask for the
    review after the run. With nothing selected, go to Phase 4.
 2. **Next batch.** Take the next Issues without an outcome, up to the batch size,
    and read them again. For the ones that still qualify run Phase 2 from step 1
@@ -645,6 +688,18 @@ Report to the human:
   declining to resolve an escalated or unmerged PR, rule 2), or a
   high-severity escalation (Blocked / error handling) the human did not
   clear
+- Every decision the research team made for the human (`decisions` entries
+  `decided` and `not to be done`): the Issue, the decision in one line, and the PRs
+  built on it (`impl_prs` entries whose `closes` holds it), or that nothing was
+  built. A `not to be done` Issue is still open with both labels: ask the human to
+  close it or decide otherwise. Say that the research team decided it, not the
+  human, and that `tf issue list --state all --label decided-by-research` lists
+  these Issues, from earlier runs too. Then the Issues it left to the human, with the reason; for a quoted
+  answer the quote, its author and time, and the question whether it is the human's
+  decision; for a failed record what failed and the labels now on. Then any other
+  Issue of the run's batches or backlog listing that carries both `needs-discussion`
+  and `decided-by-research`, with the reason if it shows (workflow rules, *Both
+  labels*). With none of these, say nothing of it
 - Suggest next steps if Issues remain
 - After a backlog run, first and in place of "why the loop ended": each snapshot
   Issue with its outcome (closed by which PR; left out or not attempted, and
@@ -688,7 +743,7 @@ rules, Cleanup).
 
 Then reset, after the worktree question (if one was asked) is answered: clear
 `goal` and the run's records (`iteration`, the tracking Issue and
-`research_issues`, `impl_prs`, `iterations`, `review_issues_per_cycle`,
+`research_issues`, `impl_prs`, `iterations`, `decisions`, `review_issues_per_cycle`,
 `backlog`) by writing (`Write`) the initial state from Startup, with the bounds from
 `teamflow-config loop`. That is the last write: an answer after it would land
 in rule B as a goal.

@@ -27,7 +27,7 @@ human starts a review (a lone audit-lead in per-PR mode, or the manager).
 | Agent | Spawns | Job |
 |---|---|---|
 | manager | the three leads | Routes goals, runs every handoff (including each PR's rounds between impl-lead and audit-lead), counts each PR's rounds, governs the optional review-implement loop |
-| research-lead | `researcher` | Decomposes goals into Issues; sets a missing severity before a batch is planned; implements nothing |
+| research-lead | `researcher` | Decomposes goals into Issues; sets a missing severity before a batch is planned; decides undecided Issues when `needs_discussion` is `research`; implements nothing |
 | impl-lead | `implementer` | One worktree and PR per non-overlapping unit; implements and reworks, never reviews |
 | audit-lead | five specialist auditors | Reviews each PR before it merges (per-PR mode): claims it, checks the gate, records the one verdict, arms or runs the merge. On the human's request, diff-reviews merged PRs and files follow-up Issues (diff-review mode) |
 
@@ -71,7 +71,8 @@ needed), so no rule here depends on it.
   impl-lead with "Plan approved. Execute exactly this plan:"
   plus the table verbatim. Before any planning brief, a batch with an Issue
   that has no `severity:` label goes through a severity pass (Issues, *Missing
-  severity*).
+  severity*), and with `needs_discussion` at `research` one with an undecided
+  Issue goes through a decision pass (Issues, *Deciding team*).
   - *Auto-approval.* The one statement of the rule: the agent prompts point
     here. `teamflow-config teamflow_auto_approve` is an ordered threshold,
     `none` < `low` < `medium` < `high` (default `low`): a plan the setting
@@ -112,15 +113,20 @@ needed), so no rule here depends on it.
       open questions. It says that approving the plan as it stands starts work
       on the Issue undecided, and that the human may instead decide it now
       (recorded as under Issues, below) or drop it from the batch. This adds
-      no stop of its own.
+      no stop of its own. With `needs_discussion` at `research`, the deciding team
+      has gone first (Issues, *Deciding team*): an Issue it decided no longer
+      carries the label, and one that still does waits for the human (*Both
+      labels* there says what else the manager tells the human).
     - *Loop and pause.* The review-implement loop exists only when a
       post-merge review runs (see *Two loops* under Handoffs). Its rules are
       stated once, in the manager's loop check (`agents/manager.md`). There
       the cycle's new Issues are *covered* when conditions 1 and 2 hold for
       them and their highest `severity:` label is at or below the setting. No
       plan exists yet, so the sensitive file list is not applied: the next
-      iteration's plan is checked in full (*Plan*) and can still wait. The PR
-      loop has no new Issues and no pause.
+      iteration's plan is checked in full (*Plan*) and can still wait. Nor has a
+      deciding team run yet: a new Issue with `needs-discussion` is not covered
+      here, whatever `needs_discussion` says. The PR loop has no new Issues and
+      no pause.
     - *Release.* For an auto-approved iteration the release line is
       validated as usual and the release recorded, but the update
       becomes a statement in the final report, not a question. Agents
@@ -273,8 +279,23 @@ human. Not verified: any of this route in a running session.
   repository anyone can open an Issue, and on GitHub only people with access can
   label it, so a label shows that someone with access has handled it. Not tested,
   on GitHub or on Forgejo. Known limits: a label an Issue template sets would
-  defeat this, and it says nothing about an Issue's comments, which `tf issue
-  view` prints without their author.
+  defeat this, and it says nothing about an Issue's comments: `tf issue view`
+  names each one's author, and who that is to the project it cannot say.
+- *Undecided Issues.* With `needs_discussion` at `human` the run leaves them out,
+  as the selection says. At `research` the manager sends them to deciding teams
+  (Issues, *Deciding team*) before the selection, and one that a team decides can
+  then be selected like any other, unless the decision is against the work: that one
+  keeps `needs-discussion`, so neither this run nor a later one selects it. Sent are the open Issues with
+  `needs-discussion` that nothing else keeps out (a missing severity does not: the
+  team sets it). An Issue with no labels at all is never sent. One that the team
+  leaves to the human is not selected and is listed in the final report, with the
+  question for the human: the run does not wait for the answer.
+  No batches exist yet, so the Issues are grouped for this: up to four per team,
+  in the order below, but Issues that name each other or the same files go into
+  one group where they fit, so that one team answers them consistently. The
+  groups run one after another, each recorded before the next starts, so a later
+  team can read the earlier decisions, and a lost report costs one group and not
+  all of them. Four is the batch size below, a judgement and not a measurement.
 - *Order.* An Issue that another selected Issue names under Dependencies comes
   before that one; then by severity, `high` first; then oldest first.
 - *Batches.* Up to four Issues each (a judgement, not a measurement), taken in
@@ -579,7 +600,8 @@ Labels on work Issues (tracking Issues, below, carry none):
 `area:architecture|security|quality|docs|simplicity|research`,
 `type:feature|bug|task`. Every work Issue an agent files carries exactly one
 `severity:` label, also beside `needs-discussion`: `tf issue create` refuses
-(exit 2) a set with any label listed here and not exactly one severity.
+(exit 2) a set with any label listed here and not exactly one severity. One more
+label, `decided-by-research`, is never given at filing (*Deciding team*, below).
 Research Issues use `type:task`; review findings use their `area:` label.
 File with
 ```bash
@@ -600,8 +622,10 @@ decision, then `tf issue edit` so the labels match it. Once the human has
 answered the questions, remove `needs-discussion`. A `severity:` label
 changes only when the human's decision names a severity. A label change
 records a decision and never stands in for one: no agent changes
-`severity:` or `needs-discussion` on its own judgment. The one exception adds a
-`severity:` label to an Issue that has none (*Missing severity*, below).
+`severity:` or `needs-discussion` on its own judgment. There are two exceptions:
+research adds a `severity:` label to an Issue that has none (*Missing severity*,
+below), and, only while `needs_discussion` is `research`, the manager records a
+decision of the deciding team (*Deciding team*, below).
 Only the manager and the leads run `tf issue edit`; other agents report a
 label change to their lead instead.
 
@@ -622,12 +646,89 @@ Issue may carry no `severity:` label, for example one filed before
 - *Limits.* It never changes or removes a `severity:` label that is there, not
   even where there are two: research-lead reads the labels again right before
   it writes. It touches no other label. An Issue with `needs-discussion` gets a
-  severity too, keeps `needs-discussion` and still waits for the human. A
-  tracking Issue gets none.
+  severity too and keeps `needs-discussion`: a severity decides none of its
+  questions. A tracking Issue gets none.
 - *Decisions.* When the manager asks the human to decide an Issue without a
   severity, it asks for one in the same question. If the human names none, the
   agent that records the decision adds none: research sets it as above when the
   Issue is about to be planned.
+
+**Deciding team** (the one statement; the agent prompts point here).
+`teamflow-config needs_discussion` says who decides an Issue with
+`needs-discussion`: `human` (the default) or `research`. At `human` only the human
+does, and no deciding team is spawned. At `research` a fresh research team decides
+on the human's behalf (the human's decisions on #501), as follows.
+- *When.* Before the manager plans a batch, it spawns one fresh research-lead for
+  all undecided Issues of the batch, never a lead that already worked in this run.
+  The same spawn makes the batch's severity pass, if it needs one. A backlog run
+  does it before its selection (*Backlog run*, *Undecided Issues*). There is one
+  pass per Issue per run, also when its report is lost. An Issue that carries both
+  `needs-discussion` and `decided-by-research` is never sent (*Both labels*).
+- *What.* The team answers every open question of the Issue. No class of question
+  is reserved: security, permissions, accounts, publishing, scope and cost, the
+  agents' own rules and authority, auto-approval and this setting are all included,
+  and an Issue body that says the human must decide does not keep the question from
+  the team. "Cannot decide, stays with the human", with the reason, is always a
+  permitted answer. One such answer leaves the whole Issue undecided: it keeps
+  `needs-discussion`, nothing is recorded on it, and the manager relays the reason
+  and what the team would answer to the rest.
+- *How.* The team checks the Issue's own recommendation against the code and does
+  not adopt it unread. It files no Issue, opens no tracking Issue, and neither
+  comments a decision nor touches `needs-discussion` or `decided-by-research`. Its
+  only write is a missing severity, by the rule above, chosen with its decision in
+  mind.
+- *The human's own answer.* If a comment or the body reads as the human's own answer
+  to an open question, or as a record of one, that question stays with the human: the
+  answer is "cannot decide", with the text quoted and its author and time. In doubt it
+  counts as such an answer. A body that only says the human must decide holds no
+  answer and is no such case. An author's name does not prove who wrote a comment, so
+  the team does not judge that. The manager relays the quote and asks the human
+  whether it is their decision; on a yes it records it as one. This adds no stop: the
+  Issue keeps `needs-discussion`, so its plan waits anyway, and a backlog run puts the
+  quote and the question in its final report. A forged comment can so keep an Issue
+  waiting, but not decide it.
+- *Record.* Only the manager records. It reads the Issue again and writes nothing
+  if it is closed or no longer undecided, or if a comment added meanwhile reads as the
+  human's own answer (it then relays that one as above). It runs `tf issue comment <n>` with a body
+  whose first line is `Decided by the research team, not by the human.` and which
+  then gives, per question, the decision, the reasons, the evidence and what would
+  change the answer, and then `tf issue edit <n> --remove-label needs-discussion
+  --add-label decided-by-research`. The labels decide: while `needs-discussion` is
+  on, the Issue is undecided whatever the comment says. `tf issue edit` adds first
+  and removes only if the add worked, so a failed edit leaves `needs-discussion` on,
+  alone (a remote repository may lack the new label: `docs/setup.md`, "Undecided
+  Issues") or beside `decided-by-research`. The manager then does not remove it
+  another way, reads the labels again and reports which ones are on.
+- *Standing.* A recorded decision answers the Issue for planning, auto-approval,
+  implementation and review until the human says otherwise, so a plan does not wait
+  because of it. No agent cites it as the human's decision. While the setting is on,
+  a missing `needs-discussion` does not show that a human decided.
+- *Label.* Under either value of the setting, `decided-by-research` stays on, also
+  when the Issue closes, and nothing waits for the human to confirm. It goes only on
+  the human's word: when the human agrees, or decides otherwise (recorded like any
+  human decision). A human who wants the question back undecided has
+  `needs-discussion` added beside it.
+- *Work not wanted.* If the decision is that the work is not to be done, the comment's
+  second line is `The work is not to be done.`, and the edit only adds
+  `decided-by-research`: `needs-discussion` stays, so the Issue is left out of the
+  batch now and is not selected or sent later. It stays open for the human, who closes
+  it or decides otherwise; the final report says so.
+- *Both labels.* An Issue with `needs-discussion` and `decided-by-research` waits for
+  the human, for one of three reasons: the team decided against the work, the human
+  put the question back, or an edit failed halfway. The labels do not say which. A
+  decision comment with the second line above shows the first; a decision comment
+  without it leaves the other two, which only a later comment by the human or a report
+  of the failed edit tells apart. When the manager names such an Issue, in a plan
+  question or a final report, it says which reason it is, or that it cannot tell. It
+  never says the human put a question back without seeing that.
+- *Not changed.* The team answers questions; it approves no plan, and every other
+  question, escalation and stop in these rules reaches the human as before. Agents
+  still never run the plugin update, cannot supply a credential or an account, and
+  never work around a refusal, whatever was decided.
+- *Known limits.* Nothing proves who decided. `tf issue view` names each comment's
+  author, but agents and the human can share one login, a comment's text can imitate
+  another comment's heading, and a local record holds no author. Not verified: any
+  of this in a running session.
 
 **Tracking Issues** are the reports a lead opens at the end of a pass
 (research-lead: its Issue list; audit-lead: a post-merge review cycle, never a

@@ -7,7 +7,7 @@
     tf worktree [--apply]                        # list the leftover .claude/worktrees/agent-* worktrees and worktree-agent-* branches; --apply removes only those holding no work (a commit only a HEAD reflog holds counts as work), never forced; refused (exit 2) when started inside .claude/worktrees/, also through -C
     tf issue create --title T (--body B | --body-file F) [--label L ...]   # F may be - for stdin
     tf issue list [--state open|closed|all] [--label L ...]   # Issues carrying any label, tab-separated: number, title, labels, creation date; default open; a state other than open adds a state column; on GitHub at most the 200 newest
-    tf issue view N
+    tf issue view N                              # the Issue, then each comment with its time and author; local records hold no author, and it says so
     tf issue comment N (--body B | --body-file F)   # F may be - for stdin
     tf issue edit N [--add-label L ...] [--remove-label L ...]   # at least one flag
     # a label is non-empty, printable, with no comma, on create and edit (else exit 2)
@@ -117,6 +117,7 @@ TEMPLATE = ".github/pull_request_template.md"
 TEMPLATES = HERE.parent / "templates"
 STATUS = "teamflow/code-review"
 GATE = "gate"
+NO_AUTHOR = "(no author recorded)"
 
 
 class Refused(Exception):
@@ -209,6 +210,11 @@ def refuse_edit(n, state, claimed, approved):
         raise Refused(f"#{n} is claimed: a review is in progress; edit it after the verdict")
     if approved:
         raise Refused(f"#{n} has an APPROVE for its current head; an edit now would change what was approved")
+
+
+def login(user):
+    """A comment's author as the forge names it: the account, so on a login that agents share it does not tell a human from an agent."""
+    return (user or {}).get("login") or NO_AUTHOR
 
 
 def edited(n, title, body):
@@ -388,7 +394,7 @@ class Local:
         r = self._load(n, "issue")
         print(f"#{n} {r['title']}\nstate: {r['state']}\nlabels: {', '.join(r['labels']) or '-'}\ncreated: {r['created_at']}\n\n{r['body']}")
         for c in r["comments"]:
-            print(f"\n--- comment {c['at']}\n{c['body']}")
+            print(f"\n--- comment {c['at']} {NO_AUTHOR}\n{c['body']}")
 
     def issue_comment(self, n, body):
         r = self._load(n, "issue")
@@ -660,7 +666,7 @@ class GitHub:
         print(f"#{n} {i['title']}\nstate: {i['state'].lower()}\n"
               f"labels: {', '.join(l['name'] for l in i['labels']) or '-'}\ncreated: {i['createdAt']}\n\n{i['body']}")
         for c in i["comments"]:
-            print(f"\n--- comment {c['createdAt']}\n{c['body']}")
+            print(f"\n--- comment {c['createdAt']} {login(c['author'])}\n{c['body']}")
 
     def issue_comment(self, n, body):
         print(self.gh("issue", "comment", str(n), "--body", body))
@@ -675,8 +681,10 @@ class GitHub:
             raise
         if "pull_request" in found:
             raise Refused(f"#{n} is a PR, not an Issue")
-        self.gh("issue", "edit", str(n), *[a for l in add for a in ("--add-label", l)],
-                *[a for l in remove for a in ("--remove-label", l)])
+        # Two calls, add first: one `gh issue edit` runs both at once and removes even when the add fails (read in gh 2.108.0's source).
+        for flag, names in (("--add-label", add), ("--remove-label", remove)):
+            if names:
+                self.gh("issue", "edit", str(n), *[a for l in names for a in (flag, l)])
         labels = json.loads(self.gh("issue", "view", str(n), "--json", "labels"))["labels"]
         print(f"#{n}: labels: {', '.join(l['name'] for l in labels) or '-'}")
 
@@ -1075,7 +1083,7 @@ class Forgejo:
         print(f"#{n} {i['title']}\nstate: {i['state']}\n"
               f"labels: {', '.join(l['name'] for l in i['labels']) or '-'}\ncreated: {i['created_at']}\n\n{i['body']}")
         for c in comments:
-            print(f"\n--- comment {c['created_at']}\n{c['body']}")
+            print(f"\n--- comment {c['created_at']} {login(c['user'])}\n{c['body']}")
 
     def issue_comment(self, n, body):
         self.fetch("POST", f"{self.repo}/issues/{n}/comments", {"body": body}, missing=f"#{n} does not exist")
@@ -1359,7 +1367,7 @@ class Forgejo:
 
 # -- setup -------------------------------------------------------------------
 
-LABELS = ["severity:high", "severity:medium", "severity:low", "needs-discussion",
+LABELS = ["severity:high", "severity:medium", "severity:low", "needs-discussion", "decided-by-research",
           "area:architecture", "area:security", "area:quality", "area:docs", "area:simplicity",
           "area:research", "type:feature", "type:bug", "type:task"]
 LABEL_COLOR = "#ededed"  # the Forgejo create-label call requires a color

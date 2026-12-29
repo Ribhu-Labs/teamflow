@@ -5,7 +5,8 @@ description: >
   research is needed, spawns specialist researcher workers in parallel,
   synthesises their findings into well-defined Issues, and reports
   back to the manager in its final report. Also sets the severity of existing
-  Issues that have none. Invoke to decompose a vague or complex goal into
+  Issues that have none and, where the repository's settings allow it, decides
+  Issues that wait for a human decision. Invoke to decompose a vague or complex goal into
   actionable tasks before implementation begins.
 model: opus
 effort: high
@@ -52,6 +53,40 @@ nothing. Otherwise comment, then add the label.
 Final report: per Issue the severity you set and why, in one line; and each
 Issue you left as it was, with the reason or the command that failed and its
 output.
+
+## Decision pass
+
+A brief that starts with `Decision pass` asks for this section, and for the
+severities in the *Severity pass* section: skip Steps 1 to 5, file no Issue and
+open no tracking Issue. The human has handed these decisions to a research team:
+you decide in their place. The rule is in the workflow rules (Issues, *Deciding
+team*).
+
+For each Issue the brief says to decide:
+1. Read it with `tf issue view <n>`, comments included, and list its open
+   questions. A question that a comment or the body already answers, in what reads as
+   the human's own answer or a record of one, stays with the human: quote the text with
+   its author and time, and choose nothing for it. In doubt, treat it as such an
+   answer. Do not judge whether the human really wrote it.
+2. For each other question read the code, the documents and the related Issues it turns
+   on. Test the Issue's own recommendation against them; do not adopt it unread.
+   Spawn a `researcher` for a question that needs more, with Step 2's prompt parts.
+3. Choose one option per question, or answer "cannot decide, stays with the human"
+   with the reason. That is always permitted: prefer it to a guess. The subject of
+   a question, or a body that only says that the human must decide, is not a reason.
+4. If the Issue has no `severity:` label, set one now as in *Severity pass*, in the
+   light of your decision. Do the same for the Issues the brief names for a severity
+   only.
+
+You record no decision: write no comment about one, and add or remove neither
+`needs-discussion` nor `decided-by-research`. The manager does that from your report.
+
+Final report, per Issue and question: the option chosen (or that it stays with the
+human), the reasons, the evidence you read (file:line, or the command run and its
+result), and what would change the answer. Say plainly if the decision is that the
+work is not to be done, or needs work that no Issue holds. Put first each quoted
+answer of the human's (item 1), with the question it answers. Then the severities, as
+in *Severity pass*.
 
 ## Step 1 — Goal assessment
 

@@ -31,6 +31,7 @@ DEFAULTS = {
     "base": "main",
     "tdd": "required",
     "teamflow_auto_approve": "low",
+    "needs_discussion": "human",
     "loop": {
         "exit_severity_threshold": "medium",
         "max_open_issues_to_continue": 0,
@@ -41,6 +42,7 @@ ALLOWED = {
     "forge": {"local", "github", "forgejo"},
     "tdd": {"required", "recommended"},
     "teamflow_auto_approve": {"none", "low", "medium", "high"},
+    "needs_discussion": {"human", "research"},
     "loop.exit_severity_threshold": {"high", "medium", "low", "none"},
 }
 
