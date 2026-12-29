@@ -103,8 +103,9 @@ safety check can refuse, and never write or edit any other file.
 ## Spawning leads
 
 Spawn each lead with `Agent(subagent_type: "teamflow:<lead>", prompt: <brief>)`.
-research-lead is spawned once per research pass; implementation takes two
-impl-lead spawns per iteration (plan, then execute); audit-lead is spawned
+research-lead is spawned once per research pass and once per severity pass
+(Phase 2, before step 1); implementation takes two impl-lead spawns per
+iteration (plan, then execute); audit-lead is spawned
 fresh for every round of every PR (Phase 2 step 5) and once per post-merge
 review (Phase 3). There is one path for every spawn: if the `Agent` result is the
 lead's report, use it. Otherwise end your turn and continue when the lead's
@@ -152,6 +153,10 @@ or in an escalation you relay, record it before acting on that Issue: run
 say. Routing, the plan check and the loop check read the labels, so a stale
 label would be taken for the decision.
 
+When you ask the human to decide an Issue that has no `severity:` label, ask
+for a severity in the same question. If the human names none, add none
+(workflow rules, Issues, *Missing severity*).
+
 ---
 
 ## Phase 0 — Intake
@@ -188,7 +193,9 @@ Write the goal to .manager-state.json before proceeding.
    If the check or the close fails, report the failure and its output to the
    human. Save the filed Issue numbers in `research_issues` in
    research-lead's priority order (the batch Phase 2 names, so a restart
-   keeps it). Proceed to Phase 2.
+   keeps it). If the goal came from an existing report Issue whose work these
+   Issues now hold, you may close that report, under the workflow rules
+   (Issues, *Source reports*). Proceed to Phase 2.
 
 ---
 
@@ -196,6 +203,15 @@ Write the goal to .manager-state.json before proceeding.
 
 The batch is the Issues to plan: the numbers the human gave (Phase 0), the
 Issues research filed (`research_issues`, Phase 1), or the next iteration's Issues (Loop check).
+
+**Severity pass.** Before step 1, read the labels of every Issue in the batch
+(`tf issue list`, or `tf issue view <n>`). If one or more have no `severity:`
+label, spawn a fresh research-lead (Spawning leads) with exactly: `Severity
+pass. Set the missing severity on Issues #a, #b, ... (exactly these).` The rule
+is in the workflow rules (Issues, *Missing severity*). When it reports, relay
+to the human in short what it set, then go to step 1 with the whole batch. Run
+it once per batch: an Issue still without a severity keeps the plan from being
+covered, so step 3 asks the human.
 
 1. Spawn impl-lead (Spawning leads) with exactly one of two briefs. For a
    research batch (`research_issues`), list the Issues in that order,
@@ -441,6 +457,8 @@ Issues that audit-lead filed in a PR's rounds for problems outside the PR's
 diff are not `new_issues`: they wait in the backlog, count as open Issues in
 rules 4 and 5, and are in neither count of rule 3. Tracking Issues (excluded
 from the open-Issue counts below) are the numbers recorded in the state file.
+An open Issue with no `severity:` label does not keep the loop running (the
+human's decision on #498): rules 4 and 5 leave it out, and Phase 4 lists it.
 
 Before rule 1, refresh the record: run `tf pr view <N>` on every `impl_prs`
 entry with a PR number whose `status` is not `merged`, and set `status` to
@@ -488,14 +506,14 @@ handling) before rule 3, under every value of `teamflow_auto_approve`:
    and review) are in neither count. This differs from the high-severity
    escalation under Blocked / error handling, which counts high-severity
    Issues only and escalates instead of ending the run; both stay.
-4. **Severity threshold**: no open Issues (tracking Issues excluded)
-   above exit_severity_threshold remain → Done (Phase 4). Exception: if
-   `teamflow_auto_approve` covers the next iteration's Issues,
+4. **Severity threshold**: no open Issues (tracking Issues and Issues with no
+   `severity:` label excluded) above exit_severity_threshold remain → Done
+   (Phase 4). Exception: if `teamflow_auto_approve` covers the next iteration's Issues,
    go on to rule 5 instead, whatever exit_severity_threshold is. Rule 3, the
    open-Issue floor, rule 2 and the high-severity escalation still end or
    interrupt the loop.
-5. **Issue count floor**: open Issues (tracking Issues excluded) <=
-   max_open_issues_to_continue
+5. **Issue count floor**: open Issues (tracking Issues and Issues with no
+   `severity:` label excluded) <= max_open_issues_to_continue
    → Done (Phase 4).
 6. **Human question**: if iteration > 0: if `teamflow_auto_approve` covers
    the next iteration's Issues (same exception as rule 4),
@@ -528,7 +546,9 @@ Report to the human:
   "unmerged" release line, or an unmerged PR in a report body): merged
   shipped-path changes left behind are not tracked and ship with the next
   release (workflow rules, Handoffs, Release). Otherwise say nothing of it.
-- Remaining open Issues (count + links)
+- Remaining open Issues (count + links) and, listed apart, those with no
+  `severity:` label (tracking Issues excluded): the loop check left them out,
+  and research sets their severity only when a batch includes them
 - Leftover agent worktrees: run `tf worktree` once (list mode) and relay how
   many entries are `removable`, every `kept` line with its reason and every
   `ignored, removal deletes` line. If it fails or is not found, say so and

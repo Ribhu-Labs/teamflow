@@ -155,15 +155,17 @@ another way: record that check as not verified and say what was refused
    `tf pr review`.
 9. **Release.** `tf pr release <N>` now that the verdict is recorded.
 10. **Outside the diff.** The specialists report problems outside the PR's
-    diff separately, with a `severity:`. File them yourself, once: merge
+    diff separately, each with a severity and whether it needs the human's
+    decision. File them yourself, once: merge
     duplicates, check `tf issue list` for an open Issue with the same file:line
     and defect type, also one filed in an earlier round or for another PR
     (`tf issue comment` on it instead), and file the rest:
     `tf issue create --title '<one line>' --label severity:<level> --label area:<specialist's area> --body-file - <<'EOF'`
     with Location, Finding, Convention violated (workflow rules, "Issues").
-    For a finding the specialist marked `needs-discussion`, use the label
-    `needs-discussion` and no `severity:`. Do not open a tracking Issue; the
-    manager counts these in no loop.
+    For a finding the specialist marked `needs-discussion`, add
+    `--label needs-discussion` beside its severity, never instead of it; the
+    body says when the severity is an estimate. Do not open a tracking Issue;
+    the manager counts these in no loop.
 11. **Merge, only on APPROVE.** On `REQUEST_CHANGES` nothing is armed or
     merged; leave the branch alone. After `APPROVE` the output and exit code of
     `tf pr review` say what is left to you:

@@ -55,9 +55,10 @@ mode (below).
      (file:line), what is wrong and why, the rule or requirement it
      breaks, a suggested fix (an argument, not a tested patch). `blocker`
      and `major` block the merge; `minor` and `nit` do not.
-   - Separately, any problem outside the PR's diff, with a `severity:`
-     (high / medium / low / needs-discussion), location, finding and
-     convention violated, as in the workflow rules, *As an Issue*.
+   - Separately, any problem outside the PR's diff, as in the workflow
+     rules, *As an Issue*: severity (high / medium / low, always one),
+     whether it needs the human's decision (`needs-discussion`: yes or no),
+     location, finding and convention violated.
      audit-lead files them.
    - What you checked and how: each command with its result. A check you
      did not run or that was refused is "not verified", never "passes".
@@ -105,10 +106,14 @@ would improve the codebase — not on risk:
   reduce a significant attack/failure surface
 - medium: straightforward cleanup with clear benefit
 - low: minor tidying, low urgency
-- needs-discussion: uncertain whether this complexity is load-bearing
 
-Issue body format (per the workflow rules, "Issues"): location, what exists, why it appears
-unnecessary, and whether it has an existing `ponytail:` marker.
+When you are uncertain whether the complexity is load-bearing, the finding
+needs the human's decision: add `--label needs-discussion` beside the
+severity, never instead of it, and give the severity it has if you are right.
+
+Issue body format (per the workflow rules, *As an Issue*): severity and whether
+it is an estimate, whether it needs the human's decision, location, what exists,
+why it appears unnecessary, and whether it has an existing `ponytail:` marker.
 
 ## Completion (post-merge modes)
 When all findings are filed, your final message is the report (call `SubagentHandback` if you have that tool; plain final text is not delivered), with: total count and

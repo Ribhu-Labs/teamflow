@@ -68,7 +68,8 @@ class LocalFlow(unittest.TestCase):
         self.assertEqual(self.ok("mode").strip(), "local")
         self.assertEqual(self.ok("issue", "create", "--title", "Bug", "--body-file", str(self.body),
                                  "--label", "type:bug", "--label", "severity:high").strip(), "#1")
-        self.ok("issue", "create", "--title", "Doc", "--body-file", str(self.body), "--label", "area:docs")
+        self.ok("issue", "create", "--title", "Doc", "--body-file", str(self.body),
+                "--label", "area:docs", "--label", "severity:low")
         self.assertEqual(len(self.ok("issue", "list").splitlines()), 2)
         # labels filter with OR semantics, the trap the gh --label flag fell into
         listed = self.ok("issue", "list", "--label", "area:docs", "--label", "type:bug")
@@ -83,21 +84,21 @@ class LocalFlow(unittest.TestCase):
         self.refused("pr", "view", "1")  # an Issue is not a PR
 
     def test_issue_view_and_list_show_the_creation_date(self):
-        self.ok("issue", "create", "--title", "Bug", "--body", "b", "--label", "type:bug")
+        self.ok("issue", "create", "--title", "Bug", "--body", "b", "--label", "severity:low")
         self.ok("issue", "create", "--title", "Bare", "--body", "b")
         for n, at in ((1, "2025-12-01T08:00:00+00:00"), (2, "2025-12-02T08:00:00+00:00")):  # apart from now() and from each other
             path = self.main / ".git" / "teamflow" / "items" / f"{n}.json"
             path.write_text(json.dumps({**json.loads(path.read_text()), "created_at": at}))
         one, two = "2025-12-01T08:00:00+00:00", "2025-12-02T08:00:00+00:00"
-        self.assertEqual(self.ok("issue", "view", "1"), f"#1 Bug\nstate: open\nlabels: type:bug\ncreated: {one}\n\nb\n")
+        self.assertEqual(self.ok("issue", "view", "1"), f"#1 Bug\nstate: open\nlabels: severity:low\ncreated: {one}\n\nb\n")
         self.assertIn(f"\nlabels: -\ncreated: {two}\n", self.ok("issue", "view", "2"))
         # no labels: the column stays, empty, so the date is never read as a label
-        self.assertEqual(self.ok("issue", "list"), f"#1\tBug\ttype:bug\t{one}\n#2\tBare\t\t{two}\n")
+        self.assertEqual(self.ok("issue", "list"), f"#1\tBug\tseverity:low\t{one}\n#2\tBare\t\t{two}\n")
         self.ok("issue", "close", "1")
         self.assertEqual(self.ok("issue", "list", "--state", "open"), f"#2\tBare\t\t{two}\n")
-        self.assertEqual(self.ok("issue", "list", "--state", "closed"), f"#1\tBug\ttype:bug\t{one}\tclosed\n")
-        self.assertEqual(self.ok("issue", "list", "--state", "all"), f"#1\tBug\ttype:bug\t{one}\tclosed\n#2\tBare\t\t{two}\topen\n")
-        self.assertEqual(self.ok("issue", "list", "--state", "all", "--label", "type:bug"), f"#1\tBug\ttype:bug\t{one}\tclosed\n")
+        self.assertEqual(self.ok("issue", "list", "--state", "closed"), f"#1\tBug\tseverity:low\t{one}\tclosed\n")
+        self.assertEqual(self.ok("issue", "list", "--state", "all"), f"#1\tBug\tseverity:low\t{one}\tclosed\n#2\tBare\t\t{two}\topen\n")
+        self.assertEqual(self.ok("issue", "list", "--state", "all", "--label", "severity:low"), f"#1\tBug\tseverity:low\t{one}\tclosed\n")
 
     def test_dash_c_runs_the_command_in_that_worktree(self):
         git("worktree", "add", "-q", "-b", "feat/1-v2", str(self.impl), cwd=self.main)
@@ -161,6 +162,18 @@ class LocalFlow(unittest.TestCase):
         for bad in ("a\nb", "a\tb", "a\x1bb", "a\x85b"):  # C0 (newline, tab, ESC) and C1: each could fake an `issue list` line or column
             self.assertIn("invalid title", self.refused("issue", "create", "--title", bad, "--body", "b", code=2))
         self.refused("issue", "view", "1")  # nothing was created
+
+    def test_issue_create_wants_exactly_one_severity_on_a_work_issue(self):
+        for labels in (["area:docs"], ["type:bug"], ["needs-discussion"], ["severity:low", "severity:high"], ["severity:low", "severity:low"],
+                       ["severity:needs-discussion"], ["severity:low", "severity:urgent"]):
+            with self.subTest(labels=labels):
+                flags = [x for l in labels for x in ("--label", l)]
+                self.assertIn("exactly one severity label", self.refused("issue", "create", "--title", "T", "--body", "B", *flags, code=2))
+        self.refused("issue", "view", "1")  # nothing was created
+        self.ok("issue", "create", "--title", "T", "--body", "B")  # a tracking Issue has no label
+        for level in ("high", "medium", "low"):
+            self.ok("issue", "create", "--title", "T", "--body", "B", "--label", "needs-discussion", "--label", f"severity:{level}", "--label", "area:docs")
+        self.assertIn("labels: needs-discussion, severity:low, area:docs\n", self.ok("issue", "view", "4"))
 
     def test_body_from_stdin_is_stored_verbatim(self):
         # a quoted heredoc on stdin: the shell expands nothing, apostrophes included
@@ -642,7 +655,7 @@ class GitHubFlow(unittest.TestCase):
         self.state.write_text(json.dumps(state))
 
     def open_pr(self):
-        self.ok("issue", "create", "--title", "Ship v2", "--body", "Make it v2.", "--label", "type:feature")
+        self.ok("issue", "create", "--title", "Ship v2", "--body", "Make it v2.", "--label", "severity:low")
         git("worktree", "add", "-q", "-b", "feat/1-v2", str(self.impl), cwd=self.main)
         (self.impl / "app.txt").write_text("v2\n")
         git("commit", "-qam", "feat: v2", cwd=self.impl)
@@ -653,27 +666,27 @@ class GitHubFlow(unittest.TestCase):
 
     def test_issue_view_prints_without_a_terminal(self):
         self.assertEqual(self.ok("mode").strip(), "github")
-        self.ok("issue", "create", "--title", "Bug", "--body", "It breaks.", "--label", "type:bug")
+        self.ok("issue", "create", "--title", "Bug", "--body", "It breaks.", "--label", "type:bug", "--label", "severity:low")
         self.ok("issue", "comment", "1", "--body", "Seen on main.")
         view = self.ok("issue", "view", "1")  # captured output: no terminal, as for an agent
-        for text in ("#1 Bug", "labels: type:bug", "It breaks.", "Seen on main."):
+        for text in ("#1 Bug", "labels: type:bug, severity:low", "It breaks.", "Seen on main."):
             self.assertIn(text, view)
         self.assertIn("#1", self.ok("issue", "list", "--label", "area:docs", "--label", "type:bug"))
         self.assertEqual(self.ok("issue", "list", "--label", "area:docs"), "")
 
     def test_issue_view_and_list_show_the_creation_date(self):
-        self.ok("issue", "create", "--title", "Bug", "--body", "b", "--label", "type:bug")
+        self.ok("issue", "create", "--title", "Bug", "--body", "b", "--label", "severity:low")
         self.ok("issue", "create", "--title", "Bare", "--body", "b")
         one, two = "2025-12-01T09:00:00Z", "2025-12-02T09:00:00Z"
-        self.assertEqual(self.ok("issue", "view", "1"), f"#1 Bug\nstate: open\nlabels: type:bug\ncreated: {one}\n\nb\n")
+        self.assertEqual(self.ok("issue", "view", "1"), f"#1 Bug\nstate: open\nlabels: severity:low\ncreated: {one}\n\nb\n")
         self.assertIn(f"\nlabels: -\ncreated: {two}\n", self.ok("issue", "view", "2"))
         # no labels: the column stays, empty, so the date is never read as a label
-        self.assertEqual(self.ok("issue", "list"), f"#1\tBug\ttype:bug\t{one}\n#2\tBare\t\t{two}\n")
+        self.assertEqual(self.ok("issue", "list"), f"#1\tBug\tseverity:low\t{one}\n#2\tBare\t\t{two}\n")
         self.ok("issue", "close", "1")
         self.assertEqual(self.ok("issue", "list", "--state", "open"), f"#2\tBare\t\t{two}\n")
-        self.assertEqual(self.ok("issue", "list", "--state", "closed"), f"#1\tBug\ttype:bug\t{one}\tclosed\n")
-        self.assertEqual(self.ok("issue", "list", "--state", "all"), f"#1\tBug\ttype:bug\t{one}\tclosed\n#2\tBare\t\t{two}\topen\n")
-        self.assertEqual(self.ok("issue", "list", "--state", "all", "--label", "type:bug"), f"#1\tBug\ttype:bug\t{one}\tclosed\n")
+        self.assertEqual(self.ok("issue", "list", "--state", "closed"), f"#1\tBug\tseverity:low\t{one}\tclosed\n")
+        self.assertEqual(self.ok("issue", "list", "--state", "all"), f"#1\tBug\tseverity:low\t{one}\tclosed\n#2\tBare\t\t{two}\topen\n")
+        self.assertEqual(self.ok("issue", "list", "--state", "all", "--label", "severity:low"), f"#1\tBug\tseverity:low\t{one}\tclosed\n")
 
     def test_issue_edit_labels(self):
         self.ok("issue", "create", "--title", "Bug", "--body", "It breaks.",
@@ -696,7 +709,7 @@ class GitHubFlow(unittest.TestCase):
     def test_issue_edit_matches_local_mode(self):
         self.open_pr()  # Issue #1, PR #2
         # prints the labels read back after the edit, as local mode does
-        out = self.ok("issue", "edit", "1", "--add-label", "a", "--add-label", "b", "--remove-label", "type:feature")
+        out = self.ok("issue", "edit", "1", "--add-label", "a", "--add-label", "b", "--remove-label", "severity:low")
         self.assertEqual(out.strip(), "#1: labels: a, b")
         self.assertEqual(self.ok("issue", "edit", "1", "--remove-label", "a", "--remove-label", "b").strip(), "#1: labels: -")
         # a PR number and a missing number are refused (exit 3) before gh edits anything
@@ -1362,13 +1375,13 @@ class ForgejoFlow(unittest.TestCase):
         self.assertEqual(self.ok("mode").strip(), "forgejo")
 
     def test_issue_lifecycle_in_the_output_formats_of_the_other_modes(self):
-        self.seed_labels("type:bug", "area:docs")
-        created = self.ok("issue", "create", "--title", "Bug", "--body", "It breaks.", "--label", "type:bug")
+        self.seed_labels("severity:low", "area:docs")
+        created = self.ok("issue", "create", "--title", "Bug", "--body", "It breaks.", "--label", "severity:low")
         self.assertEqual(created.strip(), "https://forge.test/me/repo/issues/1")  # the URL, as github mode prints
         self.ok("issue", "comment", "1", "--body", "Seen on main.")
         view = self.ok("issue", "view", "1")
-        self.assertEqual(view, "#1 Bug\nstate: open\nlabels: type:bug\ncreated: 2025-12-01T09:00:00+01:00\n\nIt breaks.\n\n--- comment 2026-01-01T00:00:00Z\nSeen on main.\n")
-        self.assertEqual(self.ok("issue", "list"), "#1\tBug\ttype:bug\t2025-12-01T09:00:00+01:00\n")
+        self.assertEqual(view, "#1 Bug\nstate: open\nlabels: severity:low\ncreated: 2025-12-01T09:00:00+01:00\n\nIt breaks.\n\n--- comment 2026-01-01T00:00:00Z\nSeen on main.\n")
+        self.assertEqual(self.ok("issue", "list"), "#1\tBug\tseverity:low\t2025-12-01T09:00:00+01:00\n")
         self.assertEqual(self.ok("issue", "list", "--label", "area:docs"), "")
         self.ok("issue", "close", "1")
         self.assertIn("state: closed", self.ok("issue", "view", "1"))
@@ -1376,19 +1389,19 @@ class ForgejoFlow(unittest.TestCase):
         self.assertIn("#99 does not exist", self.code(3, "issue", "view", "99"))
 
     def test_issue_view_and_list_show_the_creation_date(self):
-        self.seed_labels("type:bug")
-        self.ok("issue", "create", "--title", "Bug", "--body", "b", "--label", "type:bug")
+        self.seed_labels("severity:low")
+        self.ok("issue", "create", "--title", "Bug", "--body", "b", "--label", "severity:low")
         self.ok("issue", "create", "--title", "Bare", "--body", "b")
         one, two = "2025-12-01T09:00:00+01:00", "2025-12-02T09:00:00+01:00"
-        self.assertEqual(self.ok("issue", "view", "1"), f"#1 Bug\nstate: open\nlabels: type:bug\ncreated: {one}\n\nb\n")
+        self.assertEqual(self.ok("issue", "view", "1"), f"#1 Bug\nstate: open\nlabels: severity:low\ncreated: {one}\n\nb\n")
         self.assertIn(f"\nlabels: -\ncreated: {two}\n", self.ok("issue", "view", "2"))
         # no labels: the column stays, empty, so the date is never read as a label
-        self.assertEqual(self.ok("issue", "list"), f"#1\tBug\ttype:bug\t{one}\n#2\tBare\t\t{two}\n")
+        self.assertEqual(self.ok("issue", "list"), f"#1\tBug\tseverity:low\t{one}\n#2\tBare\t\t{two}\n")
         self.ok("issue", "close", "1")
         self.assertEqual(self.ok("issue", "list", "--state", "open"), f"#2\tBare\t\t{two}\n")
-        self.assertEqual(self.ok("issue", "list", "--state", "closed"), f"#1\tBug\ttype:bug\t{one}\tclosed\n")
-        self.assertEqual(self.ok("issue", "list", "--state", "all"), f"#1\tBug\ttype:bug\t{one}\tclosed\n#2\tBare\t\t{two}\topen\n")
-        self.assertEqual(self.ok("issue", "list", "--state", "all", "--label", "type:bug"), f"#1\tBug\ttype:bug\t{one}\tclosed\n")
+        self.assertEqual(self.ok("issue", "list", "--state", "closed"), f"#1\tBug\tseverity:low\t{one}\tclosed\n")
+        self.assertEqual(self.ok("issue", "list", "--state", "all"), f"#1\tBug\tseverity:low\t{one}\tclosed\n#2\tBare\t\t{two}\topen\n")
+        self.assertEqual(self.ok("issue", "list", "--state", "all", "--label", "severity:low"), f"#1\tBug\tseverity:low\t{one}\tclosed\n")
 
     def test_issue_body_from_stdin_is_sent_verbatim(self):
         body = "It doesn't `rm -rf /`, and $HOME stays literal.\n"
@@ -1444,9 +1457,9 @@ class ForgejoFlow(unittest.TestCase):
     def test_a_label_the_repository_lacks_is_an_error_not_dropped_in_silence(self):
         # observed live (Forgejo 15.0.12): POST /issues/{n}/labels with an unknown name answers 200 and [], and attaches nothing
         self.seed_labels("a")
-        self.assertIn("type:task", self.code(1, "issue", "create", "--title", "T", "--label", "a", "--label", "type:task", "--body", "B"))
+        self.assertIn("severity:low", self.code(1, "issue", "create", "--title", "T", "--label", "a", "--label", "severity:low", "--body", "B"))
         self.assertEqual(self.ok("issue", "list").strip(), "#1\tT\ta\t2025-12-01T09:00:00+01:00")
-        self.assertIn("type:task", self.code(1, "issue", "edit", "1", "--add-label", "type:task"))
+        self.assertIn("severity:low", self.code(1, "issue", "edit", "1", "--add-label", "severity:low"))
 
     def test_a_token_with_a_line_break_is_exit_2_and_never_printed(self):
         for token in (FORGEJO_TOKEN + "\n", FORGEJO_TOKEN + "\r\n", FORGEJO_TOKEN[:3] + "\n" + FORGEJO_TOKEN[3:]):

@@ -61,9 +61,10 @@ mode (below).
      (file:line), what is wrong and why, the rule or requirement it
      breaks, a suggested fix (an argument, not a tested patch). `blocker`
      and `major` block the merge; `minor` and `nit` do not.
-   - Separately, any problem outside the PR's diff, with a `severity:`
-     (high / medium / low / needs-discussion), location, finding and
-     convention violated, as in the workflow rules, *As an Issue*.
+   - Separately, any problem outside the PR's diff, as in the workflow
+     rules, *As an Issue*: severity (high / medium / low, always one),
+     whether it needs the human's decision (`needs-discussion`: yes or no),
+     location, finding and convention violated.
      audit-lead files them.
    - What you checked and how: each command with its result. A check you
      did not run or that was refused is "not verified", never "passes".
@@ -88,11 +89,15 @@ EOF
 A quoted heredoc (`<<'EOF'`) leaves the body literal: apostrophes,
 backticks and `$` included. Keep titles free of quotes and backticks.
 
-Issue body must include (per the workflow rules, "Issues"):
-- Severity: high / medium / low / needs-discussion
+`<level>` is high, medium or low, for every finding. One that needs the
+human's decision gets `--label needs-discussion` as well, never instead.
+
+Issue body must include (per the workflow rules, *As an Issue*):
+- Severity: high / medium / low, and whether it is an estimate
+- Needs the human's decision (`needs-discussion`): yes / no
 - Location: file:line
 - Finding: what is wrong
-- Convention violated: cite the specific rule, or state needs-discussion
+- Convention violated: cite the specific rule, or state that none is documented
 
 ## Completion (post-merge modes)
 When all findings are filed, your final message is the report (call `SubagentHandback` if you have that tool; plain final text is not delivered), with: total count
