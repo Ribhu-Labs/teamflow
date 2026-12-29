@@ -362,3 +362,78 @@ has no config key: it is off unless you ask (#258 D6).
 stay on the base branch (`tf` stops otherwise; `tf setup` is the exception,
 it runs on a setup branch), so a PR under review can't change the rules its
 own review runs under. Work on other branches in separate worktrees.
+
+## Run with the least input
+
+No single key does this. Two settings, each usable alone, and a goal you type add
+up to it. In `.claude/teamflow.json`, beside the keys you already have:
+
+```json
+{ "teamflow_auto_approve": "medium", "needs_discussion": "research" }
+```
+
+Then start the manager and give it the goal "clear the backlog"
+([running.md](running.md), "Clear the backlog"). `teamflow-config` accepted this
+block, and `high` in it (exit 0, run on 2026-12-29 in a scratch repository). The
+rest of this section is read in `skills/workflow/SKILL.md` and `agents/manager.md`
+and **has not been run**.
+
+**Turn it on in this order,** going on when you are content with the step before.
+The order is a judgement, not a measurement.
+
+1. Trust the folder and settle auto mode ("Trust the folder first" and "Auto
+   mode", above), update the plugin, and create the new label ("Undecided
+   Issues", above, steps 1 and 2).
+2. Give the goal with both settings at their defaults. You still see every plan
+   rated above `low`.
+3. Set `needs_discussion` to `research`. While `teamflow_auto_approve` is `low`,
+   you see any plan rated above `low` that builds on a research decision before work starts.
+4. Set `teamflow_auto_approve` to `medium`. A plan rated `high` still waits for
+   you, one that changes a listed sensitive file included. `high` removes that wait
+   too. teamflow's own repository stays below `high` until #477 is done.
+
+**Changing or undoing a setting.** The manager reads both at its start, so a
+session that is already running keeps the old values: merge the change, update the
+main worktree, and start the manager again. Going back to `human` does not take back
+what research decided: those decisions stand, and keep their label, until you say
+otherwise ("Find and overrule its decisions", above).
+
+**What still needs you, whatever the settings:**
+
+| What | What the run does |
+| :--- | :--- |
+| The plugin update and a fresh session | Agents never run the update. The final report names the version if one was released; until you act, merged agent and skill changes do not reach the running agents. |
+| Claude Code's permission prompts and auto mode | No key in `teamflow.json` changes them. A refused command is reported and not tried another way; a backlog run parks what it was for and goes on. |
+| Workspace trust | "Trust the folder first", above. |
+| A credential or an account | Agents cannot supply one. A missing credential stops a backlog run. |
+| A plan the setting does not cover | It waits for your answer, in a backlog run too. At `high` that is still a plan with an Issue that is undecided or has no single severity, or one the manager cannot check. |
+| An Issue research leaves to you or decides against, and in a backlog run one with no labels at all | It is not worked on unless you say so. A backlog run lists it and goes on. |
+| A critical security problem, or more `severity:high` Issues filed than resolved | A backlog run stops and asks. Any other run brings the first to you, and asks about the second after a post-merge review ("Plan approval", above). |
+| A broken setup | A backlog run stops and asks. |
+| A stuck PR (five rounds, a disputed finding) | A backlog run parks it and goes on; any other run escalates it to you. |
+| An interrupted run | The next start stops and asks what to do. |
+
+No class of question is on this list: at `research` the team may decide any subject.
+
+**Risks that grow with these settings.** Per-PR review and the gate still apply
+before every merge. Beyond that:
+
+- **Changes you did not see planned.** At `medium` this leaves out the sensitive
+  files. At `high` it includes them: a plan can change `scripts/gate.sh`,
+  `.github/`, `agents/`, `skills/` or `.claude/teamflow.json` unseen. teamflow sets
+  up no protection of single paths on the forge (#477, open).
+- **A run that changes its own settings.** Only at `high` can such a plan go ahead
+  without you. The change has no effect before its PR is merged, because the file is
+  read from the main worktree, and the manager reads it at its next start.
+- **Labels decide more.** Any agent with a shell can change them; only a written rule
+  says who may (#165, accepted for now). The sensitive file list does not depend on
+  labels.
+- **No iteration cap and no run budget** (decided on #187 and #440 Q14). A backlog
+  run attempts each Issue it listed at the start once. The loop after a post-merge
+  review ends by the manager's loop check ("Migrating", above).
+- **`tests/`** is a known, relatively low risk: "Plan approval", above, last point.
+- **Research decisions** you may see only afterwards: "Undecided Issues", above,
+  "What you give up".
+- **Leftover worktrees** go without a question after a backlog run in which every PR
+  was reviewed and merged. What that can delete is in [running.md](running.md),
+  "Clear the backlog".

@@ -67,7 +67,9 @@ diagram leaves out the backlog run.
 **Clear the backlog.** Give the manager that goal ("clear the backlog") and it
 works through the open Issues without being given their numbers. The rules are in
 `skills/workflow/SKILL.md`, *Backlog run*, and the steps in `agents/manager.md`.
-**This route has not been run**; what follows is read in those files.
+**This route has not been run**; what follows is read in those files. The settings
+that go with it, and what still needs you, are in [setup.md](setup.md), "Run with
+the least input".
 
 - **What it takes.** At the start it lists the open Issues with exactly one
   `severity:` label, no `needs-discussion` and no open PR that closes them. An
