@@ -6,17 +6,19 @@ One session, started from the repository root:
 claude --agent teamflow:manager     # then state your goal
 ```
 
-The manager spawns research-lead, impl-lead and audit-lead as subagents, and
-research-lead and impl-lead spawn their workers; audit-lead spawns the five
-specialists. Every handoff runs through the manager, including each PR's
+The manager spawns research-lead, impl-lead, audit-lead and the code reviewer as
+subagents, and research-lead and impl-lead spawn their workers; audit-lead
+spawns the five specialists, and the code reviewer spawns nobody. Every handoff
+runs through the manager, including each PR's
 review rounds: impl-lead opens a PR and returns, the manager spawns a fresh
-audit-lead for it, and the manager resumes impl-lead with the verdict.
+reviewer for it, and the manager resumes impl-lead with the verdict.
 A PR is reviewed and merged before the batch is reported; a
 post-merge review (the manager's route "Review what we just built") runs only
 if you ask. A lead can still be started alone, for example
 `claude --agent teamflow:impl-lead`, and then reports to you in that session;
 a lone impl-lead has no manager to hand its PRs to, so it reports them open
-and unreviewed. Per-PR review and the optional loop are read in
+and unreviewed. Starting the code reviewer alone is not supported: it is
+spawned by the manager. Per-PR review and the optional loop are read in
 `skills/workflow/SKILL.md` and `agents/`, not run live (see **What was run**).
 The workflow rules live in the `teamflow:workflow` skill. Subagents preload
 it; the manager and the leads load it as their first step.
@@ -36,16 +38,16 @@ flowchart TD
     Exec["fresh impl-lead executes the plan: implementers, one worktree each, open PRs"] --> Round
 
     subgraph prloop ["PR loop, one per PR"]
-        Round["fresh audit-lead per round: claim, gate, five specialist auditors, one verdict"] --> Verdict{"verdict"}
+        Round["manager chooses the kind of the round, then a fresh reviewer: claim, gate, checks, one verdict. Code review round: one code reviewer. Audit round (severity:high Issue, on request, or audited before): audit-lead and five specialist auditors"] --> Verdict{"verdict"}
         Verdict -->|"REQUEST_CHANGES"| Rework["impl-lead's implementer reworks"]
         Rework --> Round
-        Verdict -->|"APPROVE"| Merge["audit-lead arms or runs the merge"]
+        Verdict -->|"APPROVE"| Merge["the reviewer of the round arms or runs the merge"]
     end
 
     Verdict -.->|"fifth round without a merge, or a dispute"| Human["escalate to the human"]
 
-    MR["merge-review, outside the PR loop: audit-lead, per-PR mode, claim, gate, five specialist auditors, one verdict"] --> MRV{"verdict"}
-    MRV -->|"APPROVE: audit-lead arms or runs the merge; no release step, no loop check"| Done
+    MR["merge-review, outside the PR loop: a round of either kind, chosen in the same way: claim, gate, checks, one verdict"] --> MRV{"verdict"}
+    MRV -->|"APPROVE: the reviewer of the round arms or runs the merge; no release step, no loop check"| Done
     MRV -.->|"REQUEST_CHANGES: manager relays it to the human"| Author["the author reworks and pushes"]
     Author --> MR
     Merge --> Rel{"shipped path changed?"}
@@ -63,6 +65,30 @@ The diagram is drawn from `skills/workflow/SKILL.md` and `agents/manager.md`;
 where the two differ, the workflow rules win. Per-PR review and the optional
 loop are read in those rules, not run live (see **What was run**, below). The
 diagram leaves out the backlog run.
+
+**Two kinds of review round.** The manager chooses the kind before each round. The
+rule is in `skills/workflow/SKILL.md`, Review and merge, *Kind of round*; what
+follows is read there and in `agents/`. **A code review round under the manager has
+not been run.**
+
+- **Code review round**, the normal one: one fresh code reviewer (`opus`) checks the
+  gate, the project's rules, what the Issue asks, the tests, the commits and
+  red/green, documented decisions, and changes to a checker. It makes no systematic
+  pass over structure, security, coverage gaps, docs completeness or
+  over-engineering.
+- **Audit round**: audit-lead with five specialists, who share those checks and make
+  that pass too. A PR gets one when it closes an Issue labelled `severity:high`, or
+  when you ask. After its first audit round, all later rounds of that PR are audit
+  rounds until it merges.
+- **To ask for one,** tell the manager "audit PR #N" or "audit Issue #N" (for each PR
+  that closes it), or add it to a goal. It takes effect at the next round that
+  starts: a running reviewer is not stopped, and no audit round starts on a head that
+  is already approved. An audit round merges on `APPROVE` like any other. If the PR
+  has merged by then, the manager offers the post-merge review.
+- **A recommended audit.** The code reviewer can recommend an audit in its report. The
+  manager tells you and changes nothing by itself.
+- Both kinds count toward the same limit of five rounds. Every verdict comment starts
+  with `Round: code review` or `Round: audit`, and the head it is for.
 
 **Clear the backlog.** Give the manager that goal ("clear the backlog") and it
 works through the open Issues without being given their numbers. The rules are in
@@ -129,18 +155,20 @@ a554110), went from goal to a merged PR: the manager had a plan-only
 impl-lead return the plan and asked; after "yes, approved" it spawned a fresh
 impl-lead with the table verbatim; that lead spawned the implementer (depth
 2), which opened PR #246; the lead spawned a fresh code-reviewer in an
-isolated worktree (that was the pipeline before per-PR review moved to the
-review team; `teamflow:code-reviewer` is now archived in
-`archive/code-reviewer.md` and no longer spawned), which recorded APPROVE on head 60d47f7; #246 merged (merge
+isolated worktree (an earlier pipeline, in which impl-lead spawned an earlier
+`teamflow:code-reviewer`; its prompt was deleted, git history keeps it, and
+today's code reviewer has another prompt and is spawned by the manager), which
+recorded APPROVE on head 60d47f7; #246 merged (merge
 64e3f42 on `main`, local and origin), #240 closed, and the run stopped after
 implementation. The lead's report reached the manager only after the
 reviewer was done: it ended its turn while each worker ran and was resumed
 when the worker finished. That timing comes from hook events and is observed
 for one run only; later sessions had leads that handed back before their
 workers had reported (#319), so it is not evidence the wait always holds. **Not run:** the subagent panel, the update path,
-`CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS`, a restart, a per-PR round with the
-review team (audit-lead and its five specialists, as merged on `main`; only
-the old code-reviewer path above ran), a post-merge review and its loop, a
+`CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS`, a restart, a code review round under the
+manager (only the old code-reviewer path above ran), an audit round (audit-lead
+and its five specialists, as merged on `main`), a post-merge review and its
+loop, a
 backlog run, a decision pass (`needs_discussion` at `research`), a three-layer
 spawn chain (the design needs none), and a headless
 run to a merged PR (see Headless). The spawn hook's table was read in
@@ -167,8 +195,8 @@ stop was observed.
 (observed under `-p`, Claude Code 2.1.345, #385). With no setting and no
 remap variable it ran on the account default, `claude-opus-5-5` on the account
 tested. What `ANTHROPIC_DEFAULT_OPUS_MODEL` does to a manager on `inherit` was
-not run (see setup.md, Models). The leads and
-workers carry the aliases `opus` and `sonnet`; a manager on `inherit` does not
+not run (see setup.md, Models). The leads and the code reviewer carry the alias
+`opus`, the workers `sonnet`; a manager on `inherit` does not
 change them. How to pin all three to full IDs, and what that costs (auto mode
 can turn off on some models), is in [setup.md](setup.md), Models.
 

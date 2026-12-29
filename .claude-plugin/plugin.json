@@ -1,7 +1,7 @@
 {
   "name": "teamflow",
   "version": "0.39.0",
-  "description": "A research, implementation and review agent pipeline with the review team taking part in every PR before it merges (audit-lead is the only actor that arms or runs a merge) and an optional post-merge review",
+  "description": "A research, implementation and review agent pipeline in which one code reviewer reviews every PR before it merges, an audit team of five specialists takes over that review on request or for a PR that closes a high-severity Issue, and a post-merge review is optional",
   "author": {
     "name": "Ashish Kansara"
   },

@@ -3,11 +3,13 @@
 A Claude Code plugin that runs a three-team agent pipeline in any repository:
 research turns goals into Issues, implementation works them in isolated
 worktrees, and review takes part in every PR before it merges, under a
-manager that routes each handoff. Every PR is reviewed by the review team: a
-fresh audit-lead runs five fresh specialist auditors, records the one
-verdict, and is the only actor that arms or runs a merge. A post-merge
-review that files follow-up Issues is optional and runs only when you ask
-for it.
+manager that routes each handoff. Every PR is reviewed in rounds, each by one
+fresh reviewer that records the one verdict and arms or runs the merge. In a code
+review round that is a code reviewer working alone. In an audit round it is
+audit-lead with five fresh specialist auditors: when the PR closes an Issue
+labelled `severity:high`, when you ask for it, and for every later round of a PR
+that has had one. A post-merge review that files follow-up Issues is optional and
+runs only when you ask for it.
 
 ## Install
 
@@ -34,10 +36,10 @@ flowchart TD
     Exec["fresh impl-lead executes the plan: implementers, one worktree each, open PRs"] --> Round
 
     subgraph prloop ["PR loop, one per PR"]
-        Round["fresh audit-lead per round: claim, gate, five specialist auditors, one verdict"] --> Verdict{"verdict"}
+        Round["manager chooses the kind of the round, then a fresh reviewer: claim, gate, checks, one verdict. Code review round: one code reviewer. Audit round (severity:high Issue, on request, or audited before): audit-lead and five specialist auditors"] --> Verdict{"verdict"}
         Verdict -->|"REQUEST_CHANGES"| Rework["impl-lead's implementer reworks"]
         Rework --> Round
-        Verdict -->|"APPROVE"| Merge["audit-lead arms or runs the merge"]
+        Verdict -->|"APPROVE"| Merge["the reviewer of the round arms or runs the merge"]
     end
 
     Verdict -.->|"fifth round without a merge, or a dispute"| Human["escalate to the human"]
@@ -55,7 +57,8 @@ flowchart TD
 The diagram is drawn from `skills/workflow/SKILL.md` and `agents/manager.md`;
 where the two differ, the workflow rules win. How to run it is in
 [docs/running.md](docs/running.md), which also records that per-PR review and
-the optional loop were read in the rules, not run live.
+the optional loop were read in the rules, not run live. A code review round under
+the manager has not been run.
 
 An Issue labelled `needs-discussion` waits for your decision. The setting
 `needs_discussion` can hand those decisions to a research team instead; read what
