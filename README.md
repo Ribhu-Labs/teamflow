@@ -29,7 +29,7 @@ flowchart TD
     Research --> Plan
     Plan["impl-lead, plan only: returns the plan table"] --> Approve{"plan approval"}
     Approve -->|"human approves"| Exec
-    Approve -->|"all-low batch, teamflow_auto_approve low: manager auto-approves"| Exec
+    Approve -->|"plan covered by teamflow_auto_approve: manager auto-approves"| Exec
     Exec["fresh impl-lead executes the plan: implementers, one worktree each, open PRs"] --> Round
 
     subgraph prloop ["PR loop, one per PR"]

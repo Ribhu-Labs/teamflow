@@ -131,12 +131,46 @@ unset, and `teamflow-config` prints the effective values:
 `forge` is `local`, `github` or `forgejo`; `forgejo_url` (the server's base
 URL, `tf` appends `/api/v1`) matters only for `forgejo`, and the token is never
 in this file: it is `TF_FORGEJO_TOKEN` in the environment. `tdd` is `required` or `recommended`: how strictly reviewers grade missing
-red/green evidence. `teamflow_auto_approve` is `low` (default) or `none`:
-under `low` the manager can skip some human gates for a batch of only
-`severity:low` Issues; `none` turns that off. The conditions, what is
-skipped and what still waits for you are defined in the workflow skill
-(`skills/workflow/SKILL.md`, Handoffs, Auto-approval). This flow has not been
-run live.
+red/green evidence. `teamflow_auto_approve` is described next.
+
+**Plan approval** (`teamflow_auto_approve`) is `none`, `low` (default),
+`medium` or `high`: the highest rating a plan may have and still be executed
+without your approval. A plan is rated by the highest `severity:` label among
+its Issues, and counts as `high` whatever the labels say when it changes a file
+on the sensitive file list (among others `.claude/`, `.github/`,
+`scripts/gate.sh`, `agents/`, `skills/` and `bin/`). An Issue with no
+`severity:` label, with more than one, or with `needs-discussion` makes the
+plan wait for you at every value; `none` makes every plan wait. The rule, the
+full list and what still reaches you are in the workflow skill
+(`skills/workflow/SKILL.md`, Handoffs, Auto-approval). Before you raise it:
+
+- **Update the plugin first.** A `teamflow-config` that does not know `medium`
+  and `high` exits 2 on them, and so does every `tf` command that reads the
+  configuration (run with 0.38.0: `teamflow-config`, `tf mode` and
+  `tf issue list`, with `medium` set).
+- **What you give up.** For a covered plan you no longer see, before work
+  starts, how the goal was split into Issues, which severities the agents
+  chose, or a recommended specialist agent. If you asked for a post-merge
+  review, it also starts without the pause for the plugin update, and its loop
+  goes on to covered Issues with a notice instead of a question. At `high`,
+  severity no longer holds any plan back.
+- **It overrides `loop.exit_severity_threshold`** for new Issues it covers: at
+  `medium`, the loop can go on to a post-merge review cycle's new
+  `severity:medium` Issues, where the default threshold (`medium`) ends the
+  run if no `severity:high` Issue is open. The two keys run in
+  opposite directions: `high` stops the loop soonest in that key, and asks you
+  least in this one. At `high` the loop still asks you before it goes on from
+  a cycle that filed as many `severity:high` Issues as it resolved, and at
+  every value it stops for you when a cycle filed more.
+- **`tests/` is not on the list**, a risk this project accepts as relatively
+  low. `scripts/gate.sh` runs the tests, so a change that weakens or deletes
+  one changes what a green gate means. A plan that changes only `tests/` and
+  other unlisted files is rated by its Issues' labels, so it can be
+  auto-approved without you seeing it. Per-PR review, which includes a
+  test-integrity check, and the gate still apply before every merge.
+
+These are instructions to the manager, not checks in code. This flow has not
+been run live, `medium` and `high` included.
 
 **Models.** The agent files name a tier, not a model version (`agents/*.md`,
 frontmatter `model`; checked by `tests/test_agents.py`): the leads

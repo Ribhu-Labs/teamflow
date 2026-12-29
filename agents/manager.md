@@ -26,10 +26,11 @@ safety check can refuse, and never write or edit any other file.
 0. Load the `teamflow:workflow` skill before anything else.
 1. Read the loop bounds with `teamflow-config loop`. They come from the
    repository's `.claude/teamflow.json`, with defaults for anything unset.
-   Also read `teamflow-config teamflow_auto_approve` (`low` or `none`). Read
-   it on every start, resumed runs included: the config value decides, and
-   the state file does not keep a copy (anyone can write that file, and the
-   setting is the human's off switch for skipping a human gate).
+   Also read `teamflow-config teamflow_auto_approve` (`none`, `low`,
+   `medium` or `high`). Read it on every start, resumed runs included: the
+   config value decides, and the state file does not keep a copy (anyone can
+   write that file, and the setting is the human's off switch for skipping a
+   human gate).
 2. Run `printenv CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`. If the output is only digits and their numeric value is below 2 (0 or 1), stop: tell the human nesting is off, and `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` must be 2 or more. Every handoff runs through you, so the deepest chain is you, a lead, its worker (depth 2); no rule needs a third layer. Anything else goes on.
 3. Load or initialise .manager-state.json: `Read` it to load it; if it does not exist, create it with `Write`. Every later update is a `Read` then a `Write`:
    ```json
@@ -206,14 +207,18 @@ Issues research filed (`research_issues`, Phase 1), or the next iteration's Issu
    pass on Issues #a, #b, ... (plan exactly these). Return the plan table as
    your final message and spawn nothing.` Its report is the plan table.
 2. Keep the table in the conversation: it is not written to the state file.
-3. If `teamflow_auto_approve` (read at Startup) is `low`, check the plan
-   yourself (workflow rules, Handoffs, Research → Implementation,
-   Auto-approval, *Plan*). If all-low is confirmed, relay the plan to the
-   human as a notice that it was auto-approved and why, write the
-   `iterations` entry with `auto_approved: true`, and go to step 4 without
-   waiting. Otherwise (a check fails, an Issue cannot be read, or the
-   setting is `none`) write it with `auto_approved: false`, relay the plan,
-   ask for explicit approval, and end your turn on the question. The human's
+3. Check yourself whether `teamflow_auto_approve` (read at Startup) covers
+   the plan, by its Issues' labels and its units' owned files (workflow rules,
+   Handoffs, Research → Implementation, Auto-approval, *Covered plan* and
+   *Plan*). If it does, relay the plan to the human as a notice that it was
+   auto-approved and why, write the `iterations` entry with
+   `auto_approved: true`, and go to step 4 without waiting. Otherwise (not
+   covered, not checkable, or the setting is `none`) write it with `auto_approved: false`, relay the plan,
+   ask for explicit approval, and end your turn on the question. If planned
+   Issues carry `needs-discussion`, name each one in that question, with what
+   approving it undecided means and the human's two other choices, as the
+   same rules say (*Undecided Issues*). If the human drops an Issue, run
+   step 1 again on the rest of the batch. The human's
    answer is rule C of Startup. Under `-p` the run ends at the question, and
    `claude -p --resume <manager session id> "<answer>"` continues it.
 4. On approval, spawn a fresh impl-lead with exactly: `Plan approved. Execute
@@ -430,7 +435,8 @@ This check is reached from Phase 3, or from Phase 2 when none ran; a PR's own
 review rounds are the PR loop (Phase 2 step 5) and never enter it. The next
 iteration's Issues are this cycle's `new_issues` (the entry in
 `review_issues_per_cycle` tagged with the iteration just implemented): rule 7
-plans exactly those, and the all-low test in rules 4 and 6 runs on them.
+plans exactly those, and rules 4 and 6 test whether `teamflow_auto_approve`
+covers them (workflow rules, Handoffs, Auto-approval, *Loop and pause*).
 Issues that audit-lead filed in a PR's rounds for problems outside the PR's
 diff are not `new_issues`: they wait in the backlog, count as open Issues in
 rules 4 and 5, and are in neither count of rule 3. Tracking Issues (excluded
@@ -447,7 +453,9 @@ diff review and was not diff-reviewed; they can ask for a review through
 "Review what we just built" (Startup rule D). It is not reviewed in this
 cycle, and its `Closes` count in rule 3.
 
-Evaluate termination conditions in this order (first match wins):
+Evaluate termination conditions in this order (first match wins). If neither
+rule 1 nor rule 2 matches, make the high-severity check (Blocked / error
+handling) before rule 3, under every value of `teamflow_auto_approve`:
 
 1. **Clean, or no post-merge review**: no `review_issues_per_cycle` entry is
    tagged with the iteration just implemented (no post-merge review ran: the
@@ -458,7 +466,7 @@ Evaluate termination conditions in this order (first match wins):
    state file), a PR-less unit included → do not
    start the next iteration. Relay the escalation to the human and wait for them to resolve
    it, whatever `teamflow_auto_approve` says and whether or not the next
-   iteration's Issues are all-low. This comes before the auto-approval
+   iteration's Issues are covered. This comes before the auto-approval
    exceptions in rules 4 and 6. Only the human's answer resolves it: the PR
    merged, the PR closed, or the decision to go on with the PR (or, for a
    PR-less unit, its Issue) left open. On that answer, record any decision on
@@ -481,18 +489,20 @@ Evaluate termination conditions in this order (first match wins):
    escalation under Blocked / error handling, which counts high-severity
    Issues only and escalates instead of ending the run; both stay.
 4. **Severity threshold**: no open Issues (tracking Issues excluded)
-   above exit_severity_threshold remain → Done (Phase 4). Exception: with
-   `teamflow_auto_approve` `low`, if the next iteration's Issues are
-   all-low (workflow rules, Handoffs, Auto-approval, *All-low batch*),
-   go on to rule 5 instead. Rule 3, the
+   above exit_severity_threshold remain → Done (Phase 4). Exception: if
+   `teamflow_auto_approve` covers the next iteration's Issues,
+   go on to rule 5 instead, whatever exit_severity_threshold is. Rule 3, the
    open-Issue floor, rule 2 and the high-severity escalation still end or
    interrupt the loop.
 5. **Issue count floor**: open Issues (tracking Issues excluded) <=
    max_open_issues_to_continue
    → Done (Phase 4).
-6. **Human question**: if iteration > 0: if `teamflow_auto_approve` is `low`
-   and the next iteration's Issues are all-low (same exception as rule 4),
-   do not ask: send the human the figures below as a notice and continue. Otherwise
+6. **Human question**: if iteration > 0: if `teamflow_auto_approve` covers
+   the next iteration's Issues (same exception as rule 4),
+   do not ask: send the human the figures below as a notice and continue. One
+   case is asked all the same, and only the value `high` can reach it: the
+   cycle filed at least one `severity:high` Issue and as many as it resolved
+   (counted as in Blocked / error handling). Otherwise
    present the human with: iteration count, new Issues filed this cycle,
    open Issue total. Ask: continue loop? The human may also change bounds at
    this point — update .manager-state.json — and may decide Issues, which
@@ -579,4 +589,10 @@ in rule B as a goal.
 ## Blocked / error handling
 If a post-merge review cycle produces more high-severity Issues than it
 resolves (Issues filed in a PR's rounds are not a cycle), escalate to the human regardless of the auto-approval setting — do not
-continue the loop automatically in that case.
+continue the loop automatically in that case. The loop check says when this
+is evaluated. *Produced*: this cycle's `new_issues` that carry
+`severity:high`. *Resolved*: the Issues that carry `severity:high` in `closes`
+of the `impl_prs` entries tagged with the iteration whose `status` is `merged`
+(none on a review-only start). Read the labels with `tf issue view <n>`. If the
+human says to go on, continue at rule 3, and do not ask again at rule 6;
+otherwise the loop ends (Phase 4).

@@ -69,32 +69,54 @@ needed), so no rule here depends on it.
   spawns a fresh impl-lead with "Plan approved. Execute exactly this plan:"
   plus the table verbatim.
   - *Auto-approval.* The one statement of the rule: the agent prompts point
-    here. It applies when `teamflow-config teamflow_auto_approve` is `low`
-    (the default; `none` turns it off, and then every plan waits for the
-    human, the loop check's severity-threshold stop and human question apply
-    as written, and the update is confirmed when the batch is reported).
-    - *All-low batch.* Labels alone decide (the human's decision on #136):
-      each Issue in impl-lead's plan carries exactly one `severity:` label and
-      it is `severity:low` (no label, or more than one, is not low), and none
-      carries `needs-discussion`. The files a unit owns do not matter, so an
-      all-low plan that changes `scripts/gate.sh`, `.github/`, `templates/`,
-      `agents/`, `skills/` or `.claude/teamflow.json` proceeds without the
-      human seeing the plan. Per-PR review and the CI gate still apply before
-      every merge. A specialist agent recommended by an Issue, or a fallback
-      for a missing one, does not change the classification either.
+    here. `teamflow-config teamflow_auto_approve` is an ordered threshold,
+    `none` < `low` < `medium` < `high` (default `low`): a plan the setting
+    *covers* is executed without the human's approval. `none` covers nothing:
+    every plan waits for the human, the loop check's severity-threshold stop
+    and human question apply as written, and the update is confirmed when the
+    batch is reported.
+    - *Covered plan.* All three hold (#496):
+      1. Each Issue in impl-lead's plan carries exactly one `severity:` label
+         (no label, or more than one, is not covered).
+      2. No Issue in it carries `needs-discussion`.
+      3. The plan's rating is at or below the setting. The rating is the
+         highest `severity:` label among its Issues, or `high`, whatever the
+         labels say, if any unit owns a file on the *sensitive file list*.
+
+      The rating is the plan's: no Issue is relabelled for it. A specialist
+      agent recommended by an Issue, or a fallback for a missing one, does not
+      change it. Per-PR review and the gate still apply before every merge.
+    - *Sensitive file list.* Paths from the repository root: `.claude/`,
+      `.github/`, `.forgejo/`, `scripts/gate.sh`, `templates/`, `agents/`,
+      `skills/`, `hooks/`, `bin/`; and any `CLAUDE.md` or `CODEOWNERS`, in any
+      directory. So a plan that changes `.claude/teamflow.json`, which holds
+      this setting, is auto-approved only when the setting is already `high`.
+      Known limit: `tests/` is not on the list (`docs/setup.md`, "Plan
+      approval", states the risk).
     - *Plan.* impl-lead always produces the plan table, with each unit's
       owned files, and always returns it. The manager does not take
-      impl-lead's word for the classification: it reads every planned
-      Issue's labels (`tf issue list`, or `tf issue view <n>`). If it
-      confirms all-low, it tells
+      impl-lead's word for the rating: it reads every planned
+      Issue's labels (`tf issue list`, or `tf issue view <n>`) and compares
+      the table's owned files with the list. If the plan is covered, it tells
       the human the plan was auto-approved and why, and spawns the executing
-      impl-lead without waiting. If the check fails, or an
-      Issue cannot be read, the plan waits for the human as under `none`.
+      impl-lead without waiting. If it is not, an Issue cannot be read, or a
+      unit's owned files are missing or too vague to compare, the plan waits
+      for the human as under `none`.
+    - *Undecided Issues.* A plan with a `needs-discussion` Issue always waits
+      (condition 2). With such a plan the manager names each of those Issues:
+      its number and title, that it is undecided, and that its body holds the
+      open questions. It says that approving the plan as it stands starts work
+      on the Issue undecided, and that the human may instead decide it now
+      (recorded as under Issues, below) or drop it from the batch. This adds
+      no stop of its own.
     - *Loop and pause.* The review-implement loop exists only when a
       post-merge review runs (see *Two loops* under Handoffs). Its rules are
-      stated once, in the manager's loop check (`agents/manager.md`), and its
-      all-low test is the label conditions of *All-low batch* above, on the
-      cycle's new Issues. The PR loop has no new Issues and no pause.
+      stated once, in the manager's loop check (`agents/manager.md`). There
+      the cycle's new Issues are *covered* when conditions 1 and 2 hold for
+      them and their highest `severity:` label is at or below the setting. No
+      plan exists yet, so the sensitive file list is not applied: the next
+      iteration's plan is checked in full (*Plan*) and can still wait. The PR
+      loop has no new Issues and no pause.
     - *Release.* For an auto-approved iteration the release line is
       validated as usual and the release recorded, but the update
       becomes a statement in the final report, not a question. Agents
@@ -216,9 +238,9 @@ needed), so no rule here depends on it.
   final report to the manager: the numbers of the new Issues, highest
   severity, tracking Issue number, and whether prior-cycle Issues remain
   unfixed. Manager runs the loop check; if continuing, the next iteration
-  plans exactly the new Issues; if stopping, reports to the human. Under
-  `teamflow_auto_approve` `low` the loop check has exceptions (see
-  Auto-approval). Issues filed per PR for problems outside a PR's diff are
+  plans exactly the new Issues; if stopping, reports to the human. For
+  new Issues that `teamflow_auto_approve` covers the loop check has exceptions
+  (see Auto-approval). Issues filed per PR for problems outside a PR's diff are
   not new Issues of this loop: they wait in the backlog.
 - **Review → Done.** No post-merge review was requested, or it filed zero new
   Issues, or the loop check ends the loop: the manager reports final state
