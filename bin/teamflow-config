@@ -40,7 +40,7 @@ DEFAULTS = {
 ALLOWED = {
     "forge": {"local", "github", "forgejo"},
     "tdd": {"required", "recommended"},
-    "teamflow_auto_approve": {"low", "none"},
+    "teamflow_auto_approve": {"none", "low", "medium", "high"},
     "loop.exit_severity_threshold": {"high", "medium", "low", "none"},
 }
 

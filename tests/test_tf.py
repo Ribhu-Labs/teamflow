@@ -531,14 +531,20 @@ class LocalFlow(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertIn("'tdd' must be one of", result.stderr)
 
-    def test_auto_approve_defaults_to_low_and_accepts_only_two_values(self):
+    def test_auto_approve_defaults_to_low_and_accepts_the_four_thresholds(self):
         config = str(Path(TF).parent / "teamflow-config")
         result = sh(config, "teamflow_auto_approve", cwd=self.main)
         self.assertEqual((result.returncode, result.stdout.strip()), (0, "low"), result.stderr)
-        (self.main / ".claude").mkdir()
-        (self.main / ".claude" / "teamflow.json").write_text(json.dumps({"teamflow_auto_approve": "none"}))
-        self.assertEqual(sh(config, "teamflow_auto_approve", cwd=self.main).stdout.strip(), "none")
-        (self.main / ".claude" / "teamflow.json").write_text(json.dumps({"teamflow_auto_approve": "medium"}))
+        path = self.main / ".claude" / "teamflow.json"
+        path.parent.mkdir()
+        path.write_text("{}")
+        self.assertEqual(sh(config, "teamflow_auto_approve", cwd=self.main).stdout.strip(), "low")
+        for value in ("none", "low", "medium", "high"):
+            with self.subTest(value=value):
+                path.write_text(json.dumps({"teamflow_auto_approve": value}))
+                result = sh(config, "teamflow_auto_approve", cwd=self.main)
+                self.assertEqual((result.returncode, result.stdout.strip()), (0, value), result.stderr)
+        path.write_text(json.dumps({"teamflow_auto_approve": "all"}))
         result = sh(config, "teamflow_auto_approve", cwd=self.main)
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertIn("'teamflow_auto_approve' must be one of", result.stderr)

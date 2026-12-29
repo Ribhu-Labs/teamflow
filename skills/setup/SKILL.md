@@ -136,8 +136,9 @@ Each check is cheap and catches a different failure:
 4. Asked to edit a source file, the manager refuses.
 5. A trivial Issue (a typo) goes through the implementation path: the manager
    shows impl-lead's plan and waits for your approval (unless
-   `teamflow_auto_approve` is `low` and the batch is all-low, which the
-   manager approves and tells you), the implementer works in its own worktree and
+   `teamflow_auto_approve`, which is `none`, `low` (default), `medium` or
+   `high`, covers the plan: then the manager approves it and tells you;
+   `docs/setup.md`, "Plan approval", before you raise it), the implementer works in its own worktree and
    opens the PR with `tf pr create` and returns; the manager then spawns a
    fresh audit-lead, which claims the PR, runs the gate, has five fresh
    specialists review it, records the one verdict and arms or runs the merge
