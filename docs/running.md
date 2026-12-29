@@ -76,7 +76,7 @@ works through the open Issues without being given their numbers. The rules are i
   repository anyone can open one. With `needs_discussion` set to `research`
   ([setup.md](setup.md), "Undecided Issues"), research teams first decide the
   `needs-discussion` Issues, in groups of up to four, and the ones they decide can
-  be taken too.
+  be taken too, except where they decide against the work.
 - **How it goes.** Batches of up to four Issues, dependencies first, then by
   severity, then oldest first. Each batch is planned, reviewed, merged and
   released like any other, and each Issue is attempted once. An Issue that cannot
@@ -109,7 +109,8 @@ holds one is never auto-approved, and the manager names it when it asks. With
 batch is planned. The manager records the decision as a comment that starts
 `Decided by the research team, not by the human.`, swaps `needs-discussion` for
 `decided-by-research`, and tells you, without waiting for an answer. What the team
-cannot decide stays with you. The final report lists every such decision with the
+cannot decide stays with you, and so does an Issue where it decides against the work:
+that one keeps `needs-discussion` beside the new label. The final report lists every such decision with the
 PRs built on it. The rules are in `skills/workflow/SKILL.md`, Issues, *Deciding
 team*; what you give up and how to overrule a decision are in
 [setup.md](setup.md), "Undecided Issues". **This has not been run**, not even as a

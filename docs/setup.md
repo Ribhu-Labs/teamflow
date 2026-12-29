@@ -206,9 +206,9 @@ To turn it on, in this order:
    run `tf setup --forge github --apply` (or `--forge forgejo`) again: it adds
    `decided-by-research` and leaves the labels that exist (tested against the fakes
    in `tests/`, not on a server). Without `--forge` it runs in local mode and
-   creates none. If the label is missing, the label edit fails and the Issue stays
-   undecided (tested against the Forgejo fake; with a real `gh` not run). Local mode
-   needs no such step.
+   creates none. If the label is missing, the label edit fails, the Issue keeps
+   `needs-discussion` and stays undecided (tested against the fakes, not on a
+   server). Local mode needs no such step.
 3. Set `"needs_discussion": "research"` in `.claude/teamflow.json` on the base
    branch. A key in `.claude/settings.local.json` has no effect: `teamflow-config`
    does not read that file.
@@ -235,7 +235,11 @@ What you give up at `research`:
   `decided-by-research`.
 
 What stays: the team may answer "cannot decide", and then the Issue waits for you
-as before. Review and the gate apply to every PR. Agents never run the plugin
+as before. If you have answered a question in a comment but the label is still on,
+the team leaves it to you too: the manager quotes the comment and asks whether it is
+your decision, in a backlog run in the final report. To have an answer count at once,
+tell the manager. If the team decides against the work, nothing is built and the
+Issue stays open with both labels, for you to close or to decide otherwise. Review and the gate apply to every PR. Agents never run the plugin
 update, cannot supply a credential or an account, and do not work around a refused
 command. A critical security problem and the other escalations still reach you.
 
@@ -247,7 +251,9 @@ To overrule one:
 
 - *Before it is planned:* tell the manager your decision, which it records like any
   other. To take the question back without an answer, add `needs-discussion` and
-  leave `decided-by-research` on: an Issue with both is not sent to the team again.
+  leave `decided-by-research` on: an Issue with both waits for you and is not sent to
+  the team again. Say so in a comment, because the labels look the same where the
+  team decided against the work or a label edit failed halfway.
 - *With a PR open:* close the PR on the forge (`tf` has no command for it), then as
   above.
 - *After the merge:* file a follow-up Issue and revert through a PR that is

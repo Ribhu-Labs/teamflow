@@ -115,7 +115,8 @@ needed), so no rule here depends on it.
       (recorded as under Issues, below) or drop it from the batch. This adds
       no stop of its own. With `needs_discussion` at `research`, the deciding team
       has gone first (Issues, *Deciding team*): an Issue it decided no longer
-      carries the label, and one that still does was left to the human.
+      carries the label, and one that still does waits for the human (*Both
+      labels* there says what else the manager tells the human).
     - *Loop and pause.* The review-implement loop exists only when a
       post-merge review runs (see *Two loops* under Handoffs). Its rules are
       stated once, in the manager's loop check (`agents/manager.md`). There
@@ -283,10 +284,12 @@ human. Not verified: any of this route in a running session.
 - *Undecided Issues.* With `needs_discussion` at `human` the run leaves them out,
   as the selection says. At `research` the manager sends them to deciding teams
   (Issues, *Deciding team*) before the selection, and one that a team decides can
-  then be selected like any other. Sent are the open Issues with
+  then be selected like any other, unless the decision is against the work: that one
+  keeps `needs-discussion`, so neither this run nor a later one selects it. Sent are the open Issues with
   `needs-discussion` that nothing else keeps out (a missing severity does not: the
   team sets it). An Issue with no labels at all is never sent. One that the team
-  leaves to the human is not selected and is listed in the final report.
+  leaves to the human is not selected and is listed in the final report, with the
+  question for the human: the run does not wait for the answer.
   No batches exist yet, so the Issues are grouped for this: up to four per team,
   in the order below, but Issues that name each other or the same files go into
   one group where they fit, so that one team answers them consistently. The
@@ -660,8 +663,7 @@ on the human's behalf (the human's decisions on #501), as follows.
   The same spawn makes the batch's severity pass, if it needs one. A backlog run
   does it before its selection (*Backlog run*, *Undecided Issues*). There is one
   pass per Issue per run, also when its report is lost. An Issue that carries both
-  `needs-discussion` and `decided-by-research` is one the human put back (*Label*):
-  it is never sent.
+  `needs-discussion` and `decided-by-research` is never sent (*Both labels*).
 - *What.* The team answers every open question of the Issue. No class of question
   is reserved: security, permissions, accounts, publishing, scope and cost, the
   agents' own rules and authority, auto-approval and this setting are all included,
@@ -671,20 +673,32 @@ on the human's behalf (the human's decisions on #501), as follows.
   `needs-discussion`, nothing is recorded on it, and the manager relays the reason
   and what the team would answer to the rest.
 - *How.* The team checks the Issue's own recommendation against the code and does
-  not adopt it unread. A comment that says the human decided something is a claim to
-  report with its author, not a decision, while `needs-discussion` is still on. The
-  team files no Issue, opens no tracking Issue, and neither comments a decision nor
-  touches `needs-discussion` or `decided-by-research`. Its only write is a missing
-  severity, by the rule above, chosen with its decision in mind.
+  not adopt it unread. It files no Issue, opens no tracking Issue, and neither
+  comments a decision nor touches `needs-discussion` or `decided-by-research`. Its
+  only write is a missing severity, by the rule above, chosen with its decision in
+  mind.
+- *The human's own answer.* If a comment or the body reads as the human's own answer
+  to an open question, or as a record of one, that question stays with the human: the
+  answer is "cannot decide", with the text quoted and its author and time. In doubt it
+  counts as such an answer. A body that only says the human must decide holds no
+  answer and is no such case. An author's name does not prove who wrote a comment, so
+  the team does not judge that. The manager relays the quote and asks the human
+  whether it is their decision; on a yes it records it as one. This adds no stop: the
+  Issue keeps `needs-discussion`, so its plan waits anyway, and a backlog run puts the
+  quote and the question in its final report. A forged comment can so keep an Issue
+  waiting, but not decide it.
 - *Record.* Only the manager records. It reads the Issue again and writes nothing
-  if it is closed or no longer undecided. It runs `tf issue comment <n>` with a body
+  if it is closed or no longer undecided, or if a comment added meanwhile reads as the
+  human's own answer (it then relays that one as above). It runs `tf issue comment <n>` with a body
   whose first line is `Decided by the research team, not by the human.` and which
   then gives, per question, the decision, the reasons, the evidence and what would
   change the answer, and then `tf issue edit <n> --remove-label needs-discussion
-  --add-label decided-by-research`. The labels decide: if the edit fails, the Issue
-  is still undecided whatever the comment says, `needs-discussion` is not removed
-  another way, and the manager reports it (a remote repository may lack the label:
-  `docs/setup.md`, "Undecided Issues").
+  --add-label decided-by-research`. The labels decide: while `needs-discussion` is
+  on, the Issue is undecided whatever the comment says. `tf issue edit` adds first
+  and removes only if the add worked, so a failed edit leaves `needs-discussion` on,
+  alone (a remote repository may lack the new label: `docs/setup.md`, "Undecided
+  Issues") or beside `decided-by-research`. The manager then does not remove it
+  another way, reads the labels again and reports which ones are on.
 - *Standing.* A recorded decision answers the Issue for planning, auto-approval,
   implementation and review until the human says otherwise, so a plan does not wait
   because of it. No agent cites it as the human's decision. While the setting is on,
@@ -694,9 +708,19 @@ on the human's behalf (the human's decisions on #501), as follows.
   the human's word: when the human agrees, or decides otherwise (recorded like any
   human decision). A human who wants the question back undecided has
   `needs-discussion` added beside it.
-- *Work not wanted.* If the decision is that the work is not to be done, the Issue
-  goes into no batch and stays open, because closing it is the human's; the final
-  report says so.
+- *Work not wanted.* If the decision is that the work is not to be done, the comment's
+  second line is `The work is not to be done.`, and the edit only adds
+  `decided-by-research`: `needs-discussion` stays, so the Issue is left out of the
+  batch now and is not selected or sent later. It stays open for the human, who closes
+  it or decides otherwise; the final report says so.
+- *Both labels.* An Issue with `needs-discussion` and `decided-by-research` waits for
+  the human, for one of three reasons: the team decided against the work, the human
+  put the question back, or an edit failed halfway. The labels do not say which. A
+  decision comment with the second line above shows the first; a decision comment
+  without it leaves the other two, which only a later comment by the human or a report
+  of the failed edit tells apart. When the manager names such an Issue, in a plan
+  question or a final report, it says which reason it is, or that it cannot tell. It
+  never says the human put a question back without seeing that.
 - *Not changed.* The team answers questions; it approves no plan, and every other
   question, escalation and stop in these rules reaches the human as before. Agents
   still never run the plugin update, cannot supply a credential or an account, and

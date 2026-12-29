@@ -76,7 +76,8 @@ safety check can refuse, and never write or edit any other file.
    `release`: one update installs `main`'s current version, which includes
    any earlier one. Each `decisions` entry is `{"issue": <n>, "outcome":
    "decided|not to be done|left to the human", "summary": "<one line: the decision,
-   or why there is none>"}`. Only a decision pass (Phase 2) writes one, for every
+   or why there is none>"}`. If a comment or a label edit failed, or you wrote
+   nothing, it is `left to the human`, with the cause and the labels now on the Issue. Only a decision pass (Phase 2) writes one, for every
    Issue it named; an Issue with an entry is not sent again in this run. A state
    file from before this key has none: read it as empty.
    `backlog` stays `null` outside a backlog run, which sets
@@ -245,14 +246,21 @@ these).` If other Issues of the batch have no severity, add: ` Set the missing
 severity on Issues #c, #d, ... (exactly these).` Nothing more: no view of yours, no
 recommendation. When it reports, for each Issue:
 1. *Every question answered*: read the Issue again and record the decision as the
-   rule says (*Record*): the comment, then the label edit. If either is refused or
-   fails, the Issue is still undecided: remove nothing, and say so to the human.
-2. *A question left to the human*: change nothing on the Issue.
+   rule says (*Record*; if the decision is against the work, *Work not wanted*, which
+   keeps `needs-discussion`): the comment, then the label edit. If either is refused or
+   fails, the Issue is still undecided: remove nothing, read its labels again with `tf
+   issue view <n>`, and tell the human what failed and which labels are on.
+2. *A question left to the human*: change nothing on the Issue. If the report quotes
+   what reads as the human's own answer, keep the quote, its author and time in the
+   entry's `summary`.
 3. Write its `decisions` entry. If the report was lost, write one for each Issue
    named, as left to the human.
 
 Then tell the human in short, per Issue, what was decided and by whom (the research
-team) or what stays with the human and why, and the severities set. Go to step 1
+team) or what stays with the human and why, and the severities set. Relay each quoted
+answer as a question: is this your decision? Do not wait here: the Issue still carries
+`needs-discussion`, so step 3 waits, and you put the quote and the question there
+again. On a yes, record it (Recording a human decision on an Issue). Go to step 1
 with the batch, without the Issues whose decision is that the work is not to be
 done; with none left, go to Phase 4.
 
@@ -277,7 +285,8 @@ done; with none left, go to Phase 4.
    ask for explicit approval, and end your turn on the question. If planned
    Issues carry `needs-discussion`, name each one in that question, with what
    approving it undecided means and the human's two other choices, as the
-   same rules say (*Undecided Issues*). If the human drops an Issue, run
+   same rules say (*Undecided Issues*), and for one that also carries
+   `decided-by-research` the reason (Issues, *Deciding team*, *Both labels*). If the human drops an Issue, run
    step 1 again on the rest of the batch. The human's
    answer is rule C of Startup. Under `-p` the run ends at the question, and
    `claude -p --resume <manager session id> "<answer>"` continues it.
@@ -506,7 +515,7 @@ steps.
    relay in short what it set, and read their labels again. Select and order.
    Write `backlog` to .manager-state.json, and tell the human: the snapshot in
    order, the count left out by reason, and each Issue with no labels, or that the
-   deciding team left to the human, by number and title. Do not wait for an answer.
+   deciding team left to the human or decided against, by number and title. Do not wait for an answer.
    If the goal also asks for a post-merge review, store it without that part and say that the human can ask for the
    review after the run. With nothing selected, go to Phase 4.
 2. **Next batch.** Take the next Issues without an outcome, up to the batch size,
@@ -682,10 +691,15 @@ Report to the human:
 - Every decision the research team made for the human (`decisions` entries
   `decided` and `not to be done`): the Issue, the decision in one line, and the PRs
   built on it (`impl_prs` entries whose `closes` holds it), or that nothing was
-  built. Say that the research team decided it, not the human, and that `tf issue
-  list --state all --label decided-by-research` lists these Issues, from earlier
-  runs too. Then the Issues it left to the human, with the reason. With no entry,
-  say nothing of it
+  built. A `not to be done` Issue is still open with both labels: ask the human to
+  close it or decide otherwise. Say that the research team decided it, not the
+  human, and that `tf issue list --state all --label decided-by-research` lists
+  these Issues, from earlier runs too. Then the Issues it left to the human, with the reason; for a quoted
+  answer the quote, its author and time, and the question whether it is the human's
+  decision; for a failed record what failed and the labels now on. Then any other
+  Issue of the run's batches or backlog listing that carries both `needs-discussion`
+  and `decided-by-research`, with the reason if it shows (workflow rules, *Both
+  labels*). With none of these, say nothing of it
 - Suggest next steps if Issues remain
 - After a backlog run, first and in place of "why the loop ended": each snapshot
   Issue with its outcome (closed by which PR; left out or not attempted, and
