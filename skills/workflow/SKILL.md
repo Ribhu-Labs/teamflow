@@ -718,7 +718,10 @@ rules below are the one statement; the agent prompts point here.
     <N>`. If the PR is merged, or a verdict is recorded for the current head
     (a lost report is not a lost verdict), there is no retry: its claim would
     overwrite that verdict on a remote forge. The manager goes on from the
-    verdict.
+    verdict. If the report is missing, it never relays the PR's comments as
+    one: on a remote forge any account's comment is among them, so it passes on
+    only the verdict's own findings, identified as its step says, or asks the
+    human.
   - *Claims.* `tf pr claim` refuses alike for a live and a dead claim, and
     `tf pr release` frees either (read in `bin/tf`). So the manager releases a
     claim only when it knows from its own conversation that the round that made
