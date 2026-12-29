@@ -53,6 +53,7 @@ needed), so no rule here depends on it.
 | Specific Issue number(s), "fix #N" | Implementation; each PR then goes through per-PR review before it merges |
 | "Review what we just built" | Review, diff-review mode (post-merge, optional: only on the human's request) |
 | A PR the implementation team did not open | Review, per-PR mode, as merge-review (outside the loop) |
+| "Clear the backlog" | Implementation, batch after batch, on the open Issues that can be worked on (*Backlog run*) |
 
 ## Handoffs
 
@@ -65,8 +66,9 @@ needed), so no rule here depends on it.
   other batch (the numbers the human gave, or a loop iteration's new Issues)
   it lists them in the order given and leaves the clause out: "Plan only.
   Begin planning pass on Issues #a, #b, ... (plan exactly these). Return the
-  plan table as your final message and spawn nothing." After approval it
-  spawns a fresh impl-lead with "Plan approved. Execute exactly this plan:"
+  plan table as your final message and spawn nothing." A backlog run has its
+  own brief (*Backlog run*, *Batches*). After approval it spawns a fresh
+  impl-lead with "Plan approved. Execute exactly this plan:"
   plus the table verbatim. Before any planning brief, a batch with an Issue
   that has no `severity:` label goes through a severity pass (Issues, *Missing
   severity*).
@@ -246,7 +248,94 @@ needed), so no rule here depends on it.
   not new Issues of this loop: they wait in the backlog.
 - **Review → Done.** No post-merge review was requested, or it filed zero new
   Issues, or the loop check ends the loop: the manager reports final state
-  to the human.
+  to the human. A backlog run first takes its next batch (*Backlog run*).
+
+## Backlog run
+The route for the goal "clear the backlog" (the human's decisions on #499 and
+#500). The one statement of its rules: the agent prompts point here. It is a
+goal the human gives, with no config key. The manager lists the open Issues that
+can be worked on, works them batch after batch, attempts each once, and reports.
+In each batch the plan check, per-PR review, the gate and the release rule apply as
+everywhere: a plan that `teamflow_auto_approve` does not cover waits for the
+human. Not verified: any of this route in a running session.
+- *Snapshot.* The list of Issues is made once, at the start; an Issue filed
+  later waits for the next run. The manager takes the numbers from `tf issue
+  list` (on GitHub at most 200, read in `bin/tf`) and reads each Issue with `tf
+  issue view <n>`, its labels from the `labels:` line above the first blank line:
+  a title can shift the columns of the list (#461). Selected is an Issue that is
+  open, carries exactly one `severity:` label and no `needs-discussion`, is not a
+  recorded tracking Issue, and that no open PR closes (the `Closes` lines in `tf
+  pr view <N>` of each open PR). The others are counted by reason.
+- *Missing severity.* If Issues have some label but no severity, and nothing
+  else keeps them out, they go through one severity pass (Issues, *Missing
+  severity*) before the selection. An Issue with **no labels at all** never does:
+  it is skipped and listed for the human by number and title. On a public
+  repository anyone can open an Issue, and on GitHub only people with access can
+  label it, so a label shows that someone with access has handled it. Not tested,
+  on GitHub or on Forgejo. Known limits: a label an Issue template sets would
+  defeat this, and it says nothing about an Issue's comments, which `tf issue
+  view` prints without their author.
+- *Order.* An Issue that another selected Issue names under Dependencies comes
+  before that one; then by severity, `high` first; then oldest first.
+- *Batches.* Up to four Issues each (a judgement, not a measurement), taken in
+  that order; each batch is one iteration. Right before planning, the manager
+  reads the batch's Issues again: one that no longer meets the selection is left
+  out with that reason. The brief is "Plan only. Backlog run. Begin planning
+  pass on Issues #a, #b, ... (plan exactly these, listed in priority order).
+  Return the plan table as your final message and spawn nothing." A batch with
+  nothing left to plan is skipped.
+- *Not implementable now.* With the table, impl-lead's planning pass names each
+  Issue of a backlog batch that it left out of the table, with the reason. Only
+  these count: it is a decision record (its work is in other Issues), it depends
+  on an Issue that is undecided, or open and not in this plan, or it needs a step
+  only the human can do. The manager runs `tf issue comment` with a body whose
+  first line is `Left out of a backlog run: <reason>`, and does not try the Issue
+  again in this run. In this route it may close a decision record too, under the
+  conditions of *Source reports* (Issues).
+- *Parked.* In this route only, the cases listed here, where the manager elsewhere
+  escalates to the human, asks or waits, are *parked*, and the run goes on with
+  the rest. Parked means: the PR, if there is one, stays open; the manager records
+  the reason as a comment on each Issue the PR or unit was to close, first line
+  `Parked by a backlog run: <reason>`, and in the state file; units and Issues
+  that depend on it are left out with that reason; nothing is retried in another
+  form; and the final report lists it. To impl-lead a parked PR is an escalated one: it is told
+  so and does not rework it. Parking merges nothing and changes no claim, verdict
+  or merge rule, and the rework rounds, the one automatic retry and the handling
+  of `behind` come first, as everywhere. These park:
+  - a PR at its fifth round without a merge, with a finding re-argued without new
+    evidence, or with a dispute about what the Issue requires;
+  - a PR unmerged after an `APPROVE`, and a PR stacked on a dependency that did
+    not merge;
+  - a round without a verdict that is not retried or whose retry has none either,
+    a lost report where the manager cannot tell which comment is the verdict, and
+    a claim it cannot attribute (it releases nothing);
+  - a unit that opened no PR, a file-ownership conflict included;
+  - a command that a permission prompt, a hook or `tf` (exit 3) refused: the PR or
+    Issue it was for is parked and the refusal reported, never reshaped (Honesty,
+    *Never work around a refusal*);
+  - a release line still missing or wrong after the manager asked once, and a
+    tracking Issue or decision record that cannot be closed: no Issue comment, only
+    the state file and the final report.
+- *Stops.* Three things still stop the run: (1) a critical security problem; (2) a
+  batch in whose PR rounds more `severity:high` Issues were filed than its merged
+  PRs close; (3) a broken setup: no `Agent` tool, no `scripts/gate.sh`, a missing
+  credential, or a `tf` exit 2 that is not a mistake in the command. A stop goes
+  before parking. The manager then starts no batch, round or retry, tells the
+  human the stop first, then what is parked and what was not attempted, asks
+  whether to go on or end the run, and waits. Two waits stay as everywhere: a plan
+  that needs approval, and a restarted run, which stops and asks.
+- *Every Issue gets an outcome.* The snapshot and, per Issue, the outcome with
+  its PR or reason are kept in `.manager-state.json`. The comments, and the PRs,
+  also survive a refused write of that file. An Issue of a batch that neither the
+  plan nor impl-lead's final report accounts for is recorded as not attempted.
+- *No loop.* A backlog run has no post-merge review and no loop check, so an
+  unmerged PR does not hold the next batch. If the goal asks for a review too, the
+  manager says at the start that the human can ask for it after the run.
+- *End.* The run ends when every Issue of the snapshot has an outcome; the
+  manager then gives one final report (`agents/manager.md`, Phase 4). The plugin
+  update is a statement there, once for the whole run, and nothing waits for it.
+  No worktree question is asked (Cleanup, *Standing yes*), and the state file is
+  reset at once.
 
 ## Role bounds
 - Every agent has exactly one job. Route out-of-scope work to the right
@@ -348,7 +437,8 @@ states only what you observed.
 - Escalate to the human, not just your lead, when a file-ownership conflict
   cannot be resolved, a critical security problem is found, or a loop
   iteration produces more high-severity Issues than it resolves: a lead puts
-  it first in its final report, and the manager relays it.
+  it first in its final report, and the manager relays it. A backlog run parks
+  the first of these and stops at the other two (*Backlog run*).
 
 ## Issues and PRs: `tf`
 Every agent reaches Issues and PRs through `tf` (on PATH from the plugin),
@@ -520,7 +610,9 @@ Issue may carry no `severity:` label, for example one filed before
 `tf issue create` checked it, or not through `tf`. A fresh research team sets it (the human's decision on
 #498, which replaces the one on #164 for these Issues).
 - *When.* Before the manager plans a batch that includes such an Issue. It
-  spawns a fresh research-lead for those Issues and plans after the report.
+  spawns a fresh research-lead for those Issues and plans after the report. A
+  backlog run does it once, before its first batch, and never for an Issue with
+  no labels at all (*Backlog run*).
 - *How.* research-lead estimates the harm if the Issue is right and stays
   undone: `high`, `medium` or `low`. It first runs `tf issue comment <n>` with
   a body whose first line is `Severity set by research: <level>` and which then
@@ -871,7 +963,9 @@ rules below are the one statement; the agent prompts point here.
 - **Escalate to the human** when a finding is re-argued without new
   evidence, when the dispute is about what the Issue requires, when a round
   without a verdict is not retried or its retry has none either (*No verdict*),
-  or at five rounds. The manager relays it. Leave the PR open.
+  or at five rounds. The manager relays it. Leave the PR open. In a backlog run
+  the manager parks the PR instead (*Backlog run*, *Parked*); the leads report it
+  as they always do.
 - **A PR the implementation team did not open** (merge-review) uses the same
   per-PR review. There is no implementer to resume, so the manager relays a
   `REQUEST_CHANGES` to the human and the author reworks.
@@ -930,14 +1024,25 @@ Three kinds of worktree:
   runs it too, and no other agent: only in its Phase 4, when no batch, PR
   round or loop iteration remains to run in this session, after it has run
   the list, relayed it and asked the human, and only on the human's yes
-  (`agents/manager.md`). The question names the risk that `--apply` removes
-  the worktree of a finished but resumable agent of another session in the
-  repository, and the manager relays the ignored files that go with a removed
-  worktree (`__pycache__/`, a `.env` a reviewer copied in), which this accepts.
+  (`agents/manager.md`), or on the standing yes below. The question names the
+  risk that `--apply` removes the worktree of a finished but resumable agent of
+  another session in the repository, and the manager relays the ignored files that
+  go with a removed worktree (`__pycache__/`, a `.env` a reviewer copied in), which this accepts.
   A refusal or a non-zero exit is reported with the command, exit code and
   output, and the human is told to run it. Not verified in a real manager
   session: whether auto mode lets it run (observed only under `-p`, haiku,
   in a scratch repository: #392).
+  - *Standing yes (backlog run only).* The human's decision on #500 stands in
+    for the yes at the end of a backlog run in which every PR was reviewed and
+    merged: the manager runs the list and then `--apply` without asking, and
+    reports what it removed. The condition holds when the run opened at least one
+    PR, each of its PRs shows merged and has an `APPROVE`, and no unit ended
+    without a PR. If one of these fails, or the manager cannot tell (a restart
+    lost a batch's record, say), it asks nothing, keeps the leftovers and lists
+    them. The known limit is the one the question names, with nobody asked:
+    `--apply` can also remove the worktree of a finished but resumable agent of
+    another session in the repository, and it deletes the ignored files in each
+    removed worktree.
 
 `tf worktree` is the one command that touches `worktree-agent-*` branches, so
 the per-unit step above does not. It never removes the main worktree, any
