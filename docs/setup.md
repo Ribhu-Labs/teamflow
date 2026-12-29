@@ -139,10 +139,15 @@ without your approval. A plan is rated by the highest `severity:` label among
 its Issues, and counts as `high` whatever the labels say when it changes a file
 on the sensitive file list (among others `.claude/`, `.github/`,
 `scripts/gate.sh`, `agents/`, `skills/` and `bin/`). An Issue with no
-`severity:` label, with more than one, or with `needs-discussion` makes the
-plan wait for you at every value; `none` makes every plan wait. The rule, the
-full list and what still reaches you are in the workflow skill
-(`skills/workflow/SKILL.md`, Handoffs, Auto-approval). Before you raise it:
+`severity:` label does not by itself make the plan wait: before planning, a
+research-lead gives it one, says so in a comment that starts `Severity set by
+research: <level>`, and that level counts like any other. The plan waits for
+you at every value when an Issue still has no `severity:` label after that,
+has more than one, or carries `needs-discussion`; `none` makes every plan
+wait. The rules, the full list and what still reaches you are in the workflow
+skill (`skills/workflow/SKILL.md`, Handoffs, Auto-approval, and Issues,
+*Missing severity*). What to know about the setting, above all before you raise
+it:
 
 - **Update the plugin first.** A `teamflow-config` that does not know `medium`
   and `high` exits 2 on them, and so does every `tf` command that reads the
@@ -154,6 +159,12 @@ full list and what still reaches you are in the workflow skill
   review, it also starts without the pause for the plugin update, and its loop
   goes on to covered Issues with a notice instead of a question. At `high`,
   severity no longer holds any plan back.
+- **Agents rate your unlabelled Issues too, also at the default.** At `low`, an
+  Issue you filed without a severity that research rates `low`, in a plan that
+  touches no sensitive file, is worked on without your approval. The manager
+  tells you which severity was set, but does not wait for an answer. To keep
+  such a plan waiting, give the Issue `needs-discussion` or a `severity:` label
+  above the setting, or set `none`.
 - **It overrides `loop.exit_severity_threshold`** for new Issues it covers: at
   `medium`, the loop can go on to a post-merge review cycle's new
   `severity:medium` Issues, where the default threshold (`medium`) ends the
